@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+exec 9>/run/lock/apeks-update.lock
+flock -n 9 || exit 0
+
 repo='https://github.com/nowa-nn/apeks-gnss.git'
 releases='/opt/apeks/releases'
 front_releases='/var/www/apeks-releases'
