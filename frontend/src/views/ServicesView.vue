@@ -135,10 +135,10 @@ function submitServiceRequest() {
           </div>
           <div class="flex items-center gap-3 shrink-0">
             <a 
-              href="tel:+78005554025" 
-              class="px-4 py-2.5 rounded-lg border border-neutral-border bg-white hover:border-brand text-xs sm:text-sm font-semibold text-neutral-dark transition"
+              href="tel:+79269730003" 
+              class="px-4 py-2.5 rounded-lg border border-neutral-border bg-white hover:border-brand text-xs sm:text-sm font-semibold text-neutral-dark transition whitespace-nowrap"
             >
-              8 (800) 555-40-25
+              +7 926 973-00-03
             </a>
             <button 
               type="button"

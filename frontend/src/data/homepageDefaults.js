@@ -234,10 +234,10 @@ export const DEFAULT_HOMEPAGE = {
       'Пришлем расчет стоимости и коммерческое предложение',
     ],
     phoneLabel: 'Отдел продаж',
-    phone: '8 (800) 555-40-25',
-    phoneHref: 'tel:+78005554025',
+    phone: '+7 926 973-00-03',
+    phoneHref: 'tel:+79269730003',
     emailLabel: 'Электронная почта',
-    email: 'info@apeksgnss.ru',
+    email: 'apeksgnss@mail.ru',
   },
 };
 

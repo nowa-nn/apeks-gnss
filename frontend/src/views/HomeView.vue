@@ -832,16 +832,6 @@ onUnmounted(() => {
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
               </svg>
             </router-link>
-            <div class="flex items-center gap-1">
-              <button type="button" @click.stop="scrollNews('prev')" id="newsPrevBtn" aria-label="Предыдущие новости"
-                class="p-1.5 text-neutral-400 hover:text-brand transition cursor-pointer focus:outline-none disabled:opacity-20 disabled:cursor-not-allowed">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-              </button>
-              <button type="button" @click.stop="scrollNews('next')" id="newsNextBtn" aria-label="Следующие новости"
-                class="p-1.5 text-neutral-400 hover:text-brand transition cursor-pointer focus:outline-none disabled:opacity-20 disabled:cursor-not-allowed">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -874,15 +864,27 @@ onUnmounted(() => {
           </article>
         </div>
 
-        <div class="flex items-center justify-center gap-2 mt-6" id="newsCarouselDots">
-          <button
-            v-for="(item, idx) in displayedNews"
-            :key="'ndot-' + (item.id || idx)"
-            type="button"
-            @click.stop="goToNewsSlide(idx)"
-            class="news-dot w-2 h-1.5 rounded-full bg-neutral-300 hover:bg-neutral-400 transition-all cursor-pointer"
-            :aria-label="'Слайд ' + (idx + 1)"
-          ></button>
+        <div class="flex items-center justify-center gap-4 mt-6">
+          <div class="flex items-center gap-2" id="newsCarouselDots">
+            <button
+              v-for="(item, idx) in displayedNews"
+              :key="'ndot-' + (item.id || idx)"
+              type="button"
+              @click.stop="goToNewsSlide(idx)"
+              class="news-dot w-2 h-1.5 rounded-full bg-neutral-300 hover:bg-neutral-400 transition-all cursor-pointer"
+              :aria-label="'Слайд ' + (idx + 1)"
+            ></button>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" @click.stop="scrollNews('prev')" id="newsPrevBtn" aria-label="Предыдущие новости"
+              class="p-1 text-neutral-400 hover:text-brand transition cursor-pointer focus:outline-none disabled:opacity-20 disabled:cursor-not-allowed">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            </button>
+            <button type="button" @click.stop="scrollNews('next')" id="newsNextBtn" aria-label="Следующие новости"
+              class="p-1 text-neutral-400 hover:text-brand transition cursor-pointer focus:outline-none disabled:opacity-20 disabled:cursor-not-allowed">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -924,16 +926,24 @@ onUnmounted(() => {
                 </li>
               </ul>
 
-              <div class="pt-3 flex flex-wrap items-center gap-4 text-xs text-slate-400 border-t border-white/10">
+              <div class="pt-3 flex flex-wrap items-start gap-5 text-xs text-slate-400 border-t border-white/10">
                 <div>
-                  <span class="block text-[10px] text-slate-500 uppercase tracking-wider">{{ homepage.contactsSection.phoneLabel }}</span>
-                  <a :href="homepage.contactsSection.phoneHref || 'tel:+78005554025'" class="text-white font-bold hover:text-brand transition">
-                    {{ homepage.contactsSection.phone }}
-                  </a>
+                  <span class="block text-[10px] text-slate-500 uppercase tracking-wider mb-1">{{ homepage.contactsSection.phoneLabel }}</span>
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <a :href="homepage.contactsSection.phoneHref || 'tel:+79269730003'" class="text-white font-bold hover:text-brand transition whitespace-nowrap">
+                      {{ homepage.contactsSection.phone }}
+                    </a>
+                    <a href="tel:+79998019252" class="text-white font-bold hover:text-brand transition whitespace-nowrap">
+                      +7 999 801-92-52
+                    </a>
+                    <a href="tel:+79288202300" class="text-white font-bold hover:text-brand transition whitespace-nowrap">
+                      +7 928 820-23-00
+                    </a>
+                  </div>
                 </div>
-                <div class="w-px h-6 bg-white/10 hidden sm:block"></div>
+                <div class="w-px h-8 bg-white/10 hidden sm:block"></div>
                 <div>
-                  <span class="block text-[10px] text-slate-500 uppercase tracking-wider">{{ homepage.contactsSection.emailLabel }}</span>
+                  <span class="block text-[10px] text-slate-500 uppercase tracking-wider mb-1">{{ homepage.contactsSection.emailLabel }}</span>
                   <a :href="'mailto:' + homepage.contactsSection.email" class="text-white font-bold hover:text-brand transition">
                     {{ homepage.contactsSection.email }}
                   </a>

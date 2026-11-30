@@ -3,6 +3,7 @@ import HomeView from '../views/HomeView.vue';
 import ProductView from '../views/ProductView.vue';
 import CatalogView from '../views/CatalogView.vue';
 import CheckoutView from '../views/CheckoutView.vue';
+import CheckoutFullView from '../views/CheckoutFullView.vue';
 import PrivacyView from '../views/PrivacyView.vue';
 import OfferView from '../views/OfferView.vue';
 import ServicesView from '../views/ServicesView.vue';
@@ -42,6 +43,11 @@ const routes = [
     path: '/checkout',
     name: 'Checkout',
     component: CheckoutView,
+  },
+  {
+    path: '/checkout-full',
+    name: 'CheckoutFull',
+    component: CheckoutFullView,
   },
   {
     path: '/products',

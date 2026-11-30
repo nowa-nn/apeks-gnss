@@ -539,7 +539,7 @@ watch(
               <!-- Или позвоните в отдел продаж (строго под кнопкой добавить в корзину) -->
               <div class="text-xs text-neutral-muted pt-0.5">
                 <span>Или позвоните в отдел продаж: </span>
-                <a href="tel:+79269730003" class="text-neutral-dark font-semibold hover:text-brand transition whitespace-nowrap">+7 (926) 973-00-03</a>
+                <a href="tel:+79269730003" class="text-neutral-dark font-semibold hover:text-brand transition whitespace-nowrap">+7 926 973-00-03</a>
               </div>
             </div>
 

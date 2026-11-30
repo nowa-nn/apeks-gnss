@@ -140,11 +140,11 @@ function handleSearch(e) {
 
           <!-- Direct Phone with Email underneath -->
           <div class="hidden md:flex flex-col items-end justify-center">
-            <a href="tel:+78005554025" class="text-neutral-dark font-bold text-sm lg:text-[15px] hover:text-brand transition whitespace-nowrap leading-tight">
-              8 (800) 555-40-25
+            <a href="tel:+79269730003" class="text-neutral-dark font-bold text-sm lg:text-[15px] hover:text-brand transition whitespace-nowrap leading-tight">
+              +7 926 973-00-03
             </a>
-            <a href="mailto:info@apeksgnss.ru" class="text-[11px] text-neutral-muted hover:text-brand transition whitespace-nowrap mt-0.5 leading-tight">
-              info@apeksgnss.ru
+            <a href="mailto:apeksgnss@mail.ru" class="text-[11px] text-neutral-muted hover:text-brand transition whitespace-nowrap mt-0.5 leading-tight">
+              apeksgnss@mail.ru
             </a>
           </div>
 

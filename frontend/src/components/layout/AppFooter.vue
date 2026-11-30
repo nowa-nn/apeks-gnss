@@ -22,11 +22,26 @@
               </span>
             </router-link>
           </div>
-          <div class="space-y-1.5 text-slate-400 pt-2">
-            <p><a href="tel:+78005554025" class="text-white font-bold text-sm hover:text-brand transition">8 (800) 555-40-25</a></p>
-            <p><a href="mailto:info@apeksgnss.ru" class="text-slate-300 hover:text-brand transition">info@apeksgnss.ru</a></p>
-            <p>Московская обл., г. Одинцово, ул. Западная, д. 181, БЦ «Орбион»</p>
+          <div class="space-y-2 text-slate-400 pt-2 leading-relaxed">
+            <div>
+              <span class="text-slate-500 block text-[11px]">Отдел продаж:</span>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
+                <a href="tel:+79269730003" class="text-white font-bold text-sm hover:text-brand transition whitespace-nowrap">+7 926 973-00-03</a>
+                <a href="tel:+79998019252" class="text-white font-bold text-sm hover:text-brand transition whitespace-nowrap">+7 999 801-92-52</a>
+                <a href="tel:+79288202300" class="text-white font-bold text-sm hover:text-brand transition whitespace-nowrap">+7 928 820-23-00</a>
+              </div>
+            </div>
+            <div>
+              <span class="text-slate-500">Поддержка и сотрудничество: </span>
+              <a href="tel:+79269730003" class="text-slate-200 font-semibold hover:text-brand transition whitespace-nowrap">+7 926 973-00-03</a>
+            </div>
+            <div>
+              <span class="text-slate-500">Эл. почта: </span>
+              <a href="mailto:apeksgnss@mail.ru" class="text-slate-200 hover:text-brand transition font-medium">apeksgnss@mail.ru</a>
+            </div>
+            <p>БЦ «Орбион», Московская область, г. Одинцово, ул. Западная, д.181</p>
             <p>Пн–Пт с 09:00 до 18:00 (МСК)</p>
+            <p class="text-slate-500 pt-1">АПЕКС ГНСС РУС | ОГРНИП 325554300013172 | ИНН 551901408473</p>
           </div>
         </div>
 
@@ -63,7 +78,6 @@
           <h4 class="font-bold text-white uppercase text-[11px] tracking-wider">О компании</h4>
           <ul class="space-y-1.5 text-slate-400">
             <li><router-link to="/partners" class="hover:text-white transition">Партнерам и дилерам</router-link></li>
-            <li><router-link to="/" class="hover:text-white transition">Реквизиты организации</router-link></li>
             <li><router-link to="/privacy" class="hover:text-white transition">Политика конфиденциальности</router-link></li>
             <li><router-link to="/offer" class="hover:text-white transition">Публичная оферта</router-link></li>
             <li><router-link to="/news" class="hover:text-white transition">Новости компании</router-link></li>
@@ -73,7 +87,7 @@
       </div>
 
       <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-slate-500 text-[11px]">
-        <p>© 2026 ООО «АПЕКС ГНСС РУС». Официальный представитель APEKS в России. Все права защищены.</p>
+        <p>© 2026 ИП Гольцев Егор Евгеньевич (АПЕКС ГНСС РУС). Официальный представитель APEKS в России. Все права защищены.</p>
       </div>
 
     </div>

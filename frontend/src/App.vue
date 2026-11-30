@@ -195,12 +195,13 @@ onMounted(() => {
         </div>
 
         <div class="p-4 border-t border-neutral-border bg-neutral-bg space-y-3">
-          <a href="tel:+78005554025" class="block text-center py-2.5 px-4 rounded-lg bg-brand text-white font-bold text-sm hover:bg-brand-dark transition">
-            8 (800) 555-40-25
+          <a href="tel:+79269730003" class="block text-center py-2.5 px-4 rounded-lg bg-brand text-white font-bold text-sm hover:bg-brand-dark transition">
+            +7 926 973-00-03
           </a>
           <div class="text-[11px] text-neutral-muted text-center space-y-1">
+            <div><a href="tel:+79998019252" class="hover:text-brand transition">+7 999 801-92-52</a> · <a href="tel:+79288202300" class="hover:text-brand transition">+7 928 820-23-00</a></div>
             <div>Пн–Пт 09:00–18:00 (МСК)</div>
-            <div><a href="mailto:info@apeksgnss.ru" class="text-brand hover:underline">info@apeksgnss.ru</a></div>
+            <div><a href="mailto:apeksgnss@mail.ru" class="text-brand hover:underline">apeksgnss@mail.ru</a></div>
           </div>
         </div>
       </div>

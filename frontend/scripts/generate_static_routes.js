@@ -20,6 +20,7 @@ const { products } = await import('../src/data/products.js');
 const staticPaths = [
   'catalog',
   'checkout',
+  'checkout-full',
   'privacy',
   'offer',
   'oferta',

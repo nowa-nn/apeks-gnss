@@ -197,27 +197,27 @@ export async function placeOrder(form, cartItems) {
       method: 'POST', body: JSON.stringify({ variant_id: item.variant.id, quantity: item.quantity }),
     });
   }
-  const name = form.fullName.trim().split(/\s+/);
+  const name = (form.fullName || 'Покупатель').trim().split(/\s+/);
   const address = {
     first_name: name[1] || name[0], last_name: name[0],
     phone: form.phone, country_code: 'ru',
-    city: form.deliveryType === 'pickup' ? 'Одинцово' : form.city.trim(),
-    address_1: form.deliveryType === 'pickup' ? 'Западная, 181' : form.address.trim(),
+    city: form.deliveryType === 'pickup' ? 'Одинцово' : (form.city?.trim() || 'Не указан'),
+    address_1: form.deliveryType === 'pickup' ? 'Западная, 181' : (form.address?.trim() || 'Не указан'),
   };
   await request(`/store/carts/${cart.id}`, {
     method: 'POST', body: JSON.stringify({
-      email: form.email.trim(), shipping_address: address,
+      email: form.email?.trim() || 'order@apeksgnss.ru', shipping_address: address,
       metadata: {
-        delivery_type: form.deliveryType,
-        customer_name: form.fullName.trim(),
-        payment_intent: form.paymentMethod === 'cash_pickup' ? 'cash_pickup' : 'sbp_later',
+        delivery_type: form.deliveryType || 'manager_confirm',
+        customer_name: (form.fullName || '').trim(),
+        payment_intent: form.paymentMethod === 'sbp' ? 'sbp_later' : (form.paymentMethod || 'cash_on_delivery'),
       },
     }),
   });
   const { shipping_options: shippingOptions } = await request(`/store/shipping-options?cart_id=${cart.id}`);
   const shipping = shippingOptions.find((option) =>
     option.type?.code === form.deliveryType || option.name?.toLowerCase().includes(form.deliveryType === 'pickup' ? 'самовывоз' : 'сдэк')
-  );
+  ) || shippingOptions[0];
   if (!shipping) throw new Error('Способ доставки недоступен');
   await request(`/store/carts/${cart.id}/shipping-methods`, {
     method: 'POST', body: JSON.stringify({ option_id: shipping.id }),
