@@ -160,10 +160,13 @@ export async function uploadAdminFile(token, file) {
   return normalizeMediaUrl(uploaded.url);
 }
 
+const productsByTitleLength = [...products].sort(
+  (a, b) => (b.title?.length || 0) - (a.title?.length || 0)
+);
+
 function cartVariant(item, medusaProducts) {
-  const local = products.find((product) =>
-    product.slug === item.slug || item.title?.startsWith(product.title)
-  );
+  const local = products.find((product) => item.slug && product.slug === item.slug)
+    || productsByTitleLength.find((product) => item.title?.startsWith(product.title));
   const remote = medusaProducts.find((product) => product.handle === local?.slug.replaceAll('_', '-'));
   if (!remote) throw new Error(`Товар «${item.title}» не найден в Medusa`);
   const configuration = item.configuration || (
@@ -179,6 +182,13 @@ function cartVariant(item, medusaProducts) {
     throw new Error(`Цена «${item.title}» изменилась. Обновите страницу и добавьте товар заново.`);
   }
   return variant;
+}
+
+export async function submitLead(payload) {
+  return request('/store/notifications/lead', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function placeOrder(form, cartItems) {
@@ -198,26 +208,44 @@ export async function placeOrder(form, cartItems) {
     });
   }
   const name = (form.fullName || 'Покупатель').trim().split(/\s+/);
+  const deliveryType = form.deliveryType || 'manager_confirm';
+  const deliveryAddress = deliveryType === 'pickup'
+    ? 'Самовывоз: г. Одинцово, ул. Западная, д. 181'
+    : [form.city?.trim(), form.address?.trim()].filter(Boolean).join(', ') || 'Не указан';
   const address = {
     first_name: name[1] || name[0], last_name: name[0],
     phone: form.phone, country_code: 'ru',
-    city: form.deliveryType === 'pickup' ? 'Одинцово' : (form.city?.trim() || 'Не указан'),
-    address_1: form.deliveryType === 'pickup' ? 'Западная, 181' : (form.address?.trim() || 'Не указан'),
+    city: deliveryType === 'pickup' ? 'Одинцово' : (form.city?.trim() || 'Не указан'),
+    address_1: deliveryType === 'pickup' ? 'Западная, 181' : (form.address?.trim() || 'Не указан'),
   };
   await request(`/store/carts/${cart.id}`, {
     method: 'POST', body: JSON.stringify({
       email: form.email?.trim() || 'order@apeksgnss.ru', shipping_address: address,
       metadata: {
-        delivery_type: form.deliveryType || 'manager_confirm',
+        checkout_mode: form.checkoutMode || 'full',
+        delivery_type: deliveryType,
         customer_name: (form.fullName || '').trim(),
+        customer_phone: (form.phone || '').trim(),
+        customer_email: (form.email || '').trim(),
+        delivery_address: deliveryAddress,
         payment_intent: form.paymentMethod === 'sbp' ? 'sbp_later' : (form.paymentMethod || 'cash_on_delivery'),
+        payment_label: form.paymentLabel || '',
+        comment: (form.comment || '').trim(),
       },
     }),
   });
   const { shipping_options: shippingOptions } = await request(`/store/shipping-options?cart_id=${cart.id}`);
-  const shipping = shippingOptions.find((option) =>
-    option.type?.code === form.deliveryType || option.name?.toLowerCase().includes(form.deliveryType === 'pickup' ? 'самовывоз' : 'сдэк')
-  ) || shippingOptions[0];
+  const shipping = shippingOptions.find((option) => option.type?.code === deliveryType)
+    || shippingOptions.find((option) =>
+      option.name?.toLowerCase().includes(
+        deliveryType === 'pickup'
+          ? 'самовывоз'
+          : deliveryType === 'manager_confirm'
+            ? 'менеджер'
+            : 'сдэк'
+      )
+    )
+    || shippingOptions[0];
   if (!shipping) throw new Error('Способ доставки недоступен');
   await request(`/store/carts/${cart.id}/shipping-methods`, {
     method: 'POST', body: JSON.stringify({ option_id: shipping.id }),

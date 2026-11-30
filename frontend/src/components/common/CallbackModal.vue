@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from 'vue';
 import { useFormValidation } from '../../composables/useFormValidation.js';
+import { submitLead } from '../../lib/medusa.js';
 
 const props = defineProps({
   isOpen: {
@@ -25,6 +26,7 @@ const form = ref({
 });
 
 const errors = ref({});
+const submitError = ref('');
 const isSubmitting = ref(false);
 const isSuccess = ref(false);
 
@@ -33,6 +35,7 @@ watch(() => props.isOpen, (val) => {
     document.body.style.overflow = 'hidden';
     isSuccess.value = false;
     errors.value = {};
+    submitError.value = '';
   } else {
     document.body.style.overflow = '';
   }
@@ -84,7 +87,9 @@ function handlePhoneInput(e) {
   });
 }
 
-function submitCallback() {
+async function submitCallback() {
+  if (isSubmitting.value) return;
+  submitError.value = '';
   const errs = {};
   if (!form.value.name.trim()) {
     errs.name = 'Укажите ваше имя';
@@ -100,8 +105,19 @@ function submitCallback() {
   if (Object.keys(errs).length > 0) return;
 
   isSubmitting.value = true;
-  setTimeout(() => {
-    isSubmitting.value = false;
+  try {
+    await submitLead({
+      eventType: 'callback',
+      eventTitle: 'Обратный звонок (форма в шапке)',
+      topic: 'Заказ обратного звонка',
+      pageUrl: typeof window !== 'undefined' ? window.location.href : '',
+      fields: [
+        { label: 'Ваше имя', value: form.value.name.trim() },
+        { label: 'Телефон', value: form.value.phone.trim() },
+        { label: 'Ваш вопрос', value: form.value.question.trim() || 'Не указан' },
+        { label: 'Согласие на обработку ПДн', value: form.value.agree ? 'Да' : 'Нет' },
+      ],
+    });
     isSuccess.value = true;
     form.value = {
       name: '',
@@ -109,7 +125,11 @@ function submitCallback() {
       question: '',
       agree: false
     };
-  }, 400);
+  } catch (err) {
+    submitError.value = err?.message || 'Не удалось отправить заявку. Попробуйте ещё раз или позвоните нам.';
+  } finally {
+    isSubmitting.value = false;
+  }
 }
 </script>
 
@@ -234,6 +254,10 @@ function submitCallback() {
               </span>
             </label>
             <p v-if="errors.agree" class="text-[11px] text-red-500 mt-1 pl-6.5">{{ errors.agree }}</p>
+          </div>
+
+          <div v-if="submitError" class="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
+            {{ submitError }}
           </div>
 
           <!-- Submit Button -->

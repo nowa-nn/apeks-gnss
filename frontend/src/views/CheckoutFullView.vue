@@ -35,6 +35,7 @@ watch(() => form.value.deliveryType, (newVal) => {
 
 // Errors & submission state
 const errors = ref({});
+const submitError = ref('');
 const isSubmitting = ref(false);
 const isOrderSubmitted = ref(false);
 const submittedOrderNumber = ref('');
@@ -312,6 +313,8 @@ function handlePhoneInput(e) {
 }
 
 async function submitOrder() {
+  if (isSubmitting.value) return;
+  submitError.value = '';
   if (!validateForm()) {
     const firstError = Object.keys(errors.value)[0];
     const el = document.getElementById(`field-${firstError}`);
@@ -323,7 +326,7 @@ async function submitOrder() {
   }
 
   isSubmitting.value = true;
-  let orderNumber = `AP-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+  let orderNumber = '';
   let dateStr = new Date().toLocaleDateString('ru-RU', {
     day: 'numeric',
     month: 'long',
@@ -334,10 +337,14 @@ async function submitOrder() {
 
   try {
     const items = cartItems.value.map((item) => ({ ...item }));
-    const order = await placeOrder(form.value, items);
-    if (order?.display_id) {
-      orderNumber = `AP-${order.display_id}`;
-    }
+    const order = await placeOrder({
+      ...form.value,
+      checkoutMode: 'full',
+      paymentLabel: form.value.paymentMethod === 'cash_pickup'
+        ? 'Наличными при самовывозе'
+        : 'Система быстрых платежей (СБП) — после подтверждения менеджером',
+    }, items);
+    orderNumber = order?.display_id ? `AP-${order.display_id}` : (order?.id || '');
     if (order?.created_at) {
       dateStr = new Date(order.created_at).toLocaleDateString('ru-RU', {
         day: 'numeric',
@@ -347,28 +354,26 @@ async function submitOrder() {
         minute: '2-digit'
       });
     }
-  } catch (error) {
-    console.warn('[Checkout] Medusa order submission fallback:', error);
-  }
 
-  submittedOrderData.value = {
-    orderNumber,
-    dateStr,
-    items: [...cartItems.value],
-    totalCount: totalCount.value,
-    totalPrice: totalPrice.value,
-    form: { ...form.value }
-  };
+    submittedOrderData.value = {
+      orderNumber,
+      dateStr,
+      items: [...cartItems.value],
+      totalCount: totalCount.value,
+      totalPrice: totalPrice.value,
+      form: { ...form.value }
+    };
 
-  submittedOrderNumber.value = orderNumber;
-  submittedOrderDate.value = dateStr;
-
-  setTimeout(() => {
+    submittedOrderNumber.value = orderNumber;
+    submittedOrderDate.value = dateStr;
     isSubmitting.value = false;
     isOrderSubmitted.value = true;
     clearCart();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, 400);
+  } catch (error) {
+    isSubmitting.value = false;
+    submitError.value = error?.message || 'Не удалось оформить заказ. Попробуйте ещё раз или свяжитесь с менеджером.';
+  }
 }
 
 function printOrder() {
@@ -858,6 +863,10 @@ function printOrder() {
                 <span class="text-xl sm:text-2xl font-extrabold text-neutral-dark">
                   {{ formatRub(totalPrice) }}
                 </span>
+              </div>
+
+              <div v-if="submitError" class="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
+                {{ submitError }}
               </div>
 
               <!-- Primary Submit button -->

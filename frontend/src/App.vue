@@ -61,20 +61,28 @@ function closeModal(id) {
 }
 
 function scrollToContacts(subject) {
+  if (subject && typeof subject === 'string') {
+    window.__apeksContactSubject = subject;
+  }
   const el = document.getElementById('contacts');
   if (el) {
     el.scrollIntoView({ behavior: 'smooth' });
+    if (subject && typeof subject === 'string') {
+      setTimeout(() => {
+        const input = document.getElementById('consultModelInput');
+        if (input) {
+          input.value = subject;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.focus();
+        }
+      }, 400);
+    }
   } else {
-    router.push({ path: '/', hash: '#contacts' });
-  }
-  if (subject) {
-    setTimeout(() => {
-      const input = document.getElementById('consultModelInput');
-      if (input) {
-        input.value = subject;
-        input.focus();
-      }
-    }, 400);
+    router.push({
+      path: '/',
+      hash: '#contacts',
+      query: subject && typeof subject === 'string' ? { subject } : undefined,
+    });
   }
 }
 

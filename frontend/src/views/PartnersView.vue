@@ -1,11 +1,22 @@
 <script setup>
 import { ref, onMounted } from 'vue';
+import { useFormValidation } from '../composables/useFormValidation.js';
+import { submitLead } from '../lib/medusa.js';
 
 onMounted(() => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
+const {
+  onPhoneKeyDown,
+  onPhoneInput,
+  validatePhoneNumber
+} = useFormValidation();
+
 const isSubmitted = ref(false);
+const isSubmitting = ref(false);
+const submitError = ref('');
+const errors = ref({});
 
 const partnerForm = ref({
   company: '',
@@ -18,19 +29,82 @@ const partnerForm = ref({
   agree: false
 });
 
-function submitPartnerForm() {
-  if (!partnerForm.value.contactName || !partnerForm.value.phone || !partnerForm.value.company) {
-    return;
-  }
+function validatePhone() {
+  const err = validatePhoneNumber(partnerForm.value.phone);
+  if (err) errors.value.phone = err;
+  else delete errors.value.phone;
+  return !err;
+}
 
-  const payload = {
-    type: 'Заявка на партнерство APEKS',
-    ...partnerForm.value,
-    submittedAt: new Date().toISOString()
+function handlePhoneKeyDown(e) {
+  const phoneRef = {
+    get value() { return partnerForm.value.phone; },
+    set value(v) { partnerForm.value.phone = v; }
   };
+  onPhoneKeyDown(e, phoneRef, () => {
+    if (errors.value.phone) validatePhone();
+  });
+}
 
-  console.log('[APEKS Partners] Submitted B2B application:', payload);
-  isSubmitted.value = true;
+function handlePhoneInput(e) {
+  const phoneRef = {
+    get value() { return partnerForm.value.phone; },
+    set value(v) { partnerForm.value.phone = v; }
+  };
+  onPhoneInput(e, phoneRef, () => {
+    if (errors.value.phone) validatePhone();
+  });
+}
+
+async function submitPartnerForm() {
+  if (isSubmitting.value) return;
+  submitError.value = '';
+  const errs = {};
+  if (!partnerForm.value.company.trim()) errs.company = 'Укажите название компании / ИП';
+  if (!partnerForm.value.contactName.trim()) errs.contactName = 'Укажите контактное лицо';
+  const pErr = validatePhoneNumber(partnerForm.value.phone);
+  if (pErr) errs.phone = pErr;
+  if (!partnerForm.value.email.trim()) errs.email = 'Укажите электронную почту';
+  if (!partnerForm.value.city.trim()) errs.city = 'Укажите город / регион';
+  if (!partnerForm.value.agree) errs.agree = 'Необходимо согласие на обработку персональных данных';
+
+  errors.value = errs;
+  if (Object.keys(errs).length > 0) return;
+
+  isSubmitting.value = true;
+  try {
+    await submitLead({
+      eventType: 'partner',
+      eventTitle: 'Заявка на партнёрство',
+      topic: partnerForm.value.businessType,
+      pageUrl: typeof window !== 'undefined' ? window.location.href : '',
+      fields: [
+        { label: 'Название компании / ИП', value: partnerForm.value.company.trim() },
+        { label: 'Контактное лицо (ФИО)', value: partnerForm.value.contactName.trim() },
+        { label: 'Телефон', value: partnerForm.value.phone.trim() },
+        { label: 'Электронная почта', value: partnerForm.value.email.trim() },
+        { label: 'Город / Регион работы', value: partnerForm.value.city.trim() },
+        { label: 'Направление деятельности', value: partnerForm.value.businessType },
+        { label: 'Комментарий', value: partnerForm.value.comment.trim() || 'Не указан' },
+        { label: 'Согласие на обработку ПДн', value: partnerForm.value.agree ? 'Да' : 'Нет' },
+      ],
+    });
+    isSubmitted.value = true;
+    partnerForm.value = {
+      company: '',
+      contactName: '',
+      phone: '',
+      email: '',
+      city: '',
+      businessType: 'Дилерские продажи геодезического оборудования',
+      comment: '',
+      agree: false
+    };
+  } catch (err) {
+    submitError.value = err?.message || 'Не удалось отправить заявку. Попробуйте ещё раз или свяжитесь с нами по телефону.';
+  } finally {
+    isSubmitting.value = false;
+  }
 }
 
 const cooperationTypes = [
@@ -152,10 +226,13 @@ const cooperationTypes = [
                 <input 
                   v-model="partnerForm.company"
                   type="text" 
-                  required
                   placeholder="ООО «ГеоПрибор»"
-                  class="w-full h-10 px-3 rounded-lg border border-neutral-border text-xs sm:text-sm text-neutral-dark focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  :class="[
+                    'w-full h-10 px-3 rounded-lg border text-xs sm:text-sm text-neutral-dark focus:outline-none focus:ring-1',
+                    errors.company ? 'border-red-400 focus:border-red-500 focus:ring-red-400' : 'border-neutral-border focus:border-brand focus:ring-brand'
+                  ]"
                 />
+                <p v-if="errors.company" class="text-[11px] text-red-500 mt-1">{{ errors.company }}</p>
               </div>
 
               <!-- Contact Person -->
@@ -166,10 +243,13 @@ const cooperationTypes = [
                 <input 
                   v-model="partnerForm.contactName"
                   type="text" 
-                  required
                   placeholder="Константин Смирнов"
-                  class="w-full h-10 px-3 rounded-lg border border-neutral-border text-xs sm:text-sm text-neutral-dark focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  :class="[
+                    'w-full h-10 px-3 rounded-lg border text-xs sm:text-sm text-neutral-dark focus:outline-none focus:ring-1',
+                    errors.contactName ? 'border-red-400 focus:border-red-500 focus:ring-red-400' : 'border-neutral-border focus:border-brand focus:ring-brand'
+                  ]"
                 />
+                <p v-if="errors.contactName" class="text-[11px] text-red-500 mt-1">{{ errors.contactName }}</p>
               </div>
             </div>
 
@@ -180,12 +260,19 @@ const cooperationTypes = [
                   Телефон <span class="text-red-500">*</span>
                 </label>
                 <input 
-                  v-model="partnerForm.phone"
+                  :value="partnerForm.phone"
+                  @keydown="handlePhoneKeyDown"
+                  @input="handlePhoneInput"
+                  @blur="validatePhone"
                   type="tel" 
-                  required
+                  maxlength="18"
                   placeholder="+7 (___) ___-__-__"
-                  class="w-full h-10 px-3 rounded-lg border border-neutral-border text-xs sm:text-sm text-neutral-dark focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  :class="[
+                    'w-full h-10 px-3 rounded-lg border text-xs sm:text-sm text-neutral-dark focus:outline-none focus:ring-1',
+                    errors.phone ? 'border-red-400 focus:border-red-500 focus:ring-red-400' : 'border-neutral-border focus:border-brand focus:ring-brand'
+                  ]"
                 />
+                <p v-if="errors.phone" class="text-[11px] text-red-500 mt-1">{{ errors.phone }}</p>
               </div>
 
               <!-- Email -->
@@ -196,10 +283,13 @@ const cooperationTypes = [
                 <input 
                   v-model="partnerForm.email"
                   type="email" 
-                  required
                   placeholder="partner@company.ru"
-                  class="w-full h-10 px-3 rounded-lg border border-neutral-border text-xs sm:text-sm text-neutral-dark focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  :class="[
+                    'w-full h-10 px-3 rounded-lg border text-xs sm:text-sm text-neutral-dark focus:outline-none focus:ring-1',
+                    errors.email ? 'border-red-400 focus:border-red-500 focus:ring-red-400' : 'border-neutral-border focus:border-brand focus:ring-brand'
+                  ]"
                 />
+                <p v-if="errors.email" class="text-[11px] text-red-500 mt-1">{{ errors.email }}</p>
               </div>
 
               <!-- City / Region -->
@@ -210,10 +300,13 @@ const cooperationTypes = [
                 <input 
                   v-model="partnerForm.city"
                   type="text" 
-                  required
                   placeholder="Екатеринбург"
-                  class="w-full h-10 px-3 rounded-lg border border-neutral-border text-xs sm:text-sm text-neutral-dark focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  :class="[
+                    'w-full h-10 px-3 rounded-lg border text-xs sm:text-sm text-neutral-dark focus:outline-none focus:ring-1',
+                    errors.city ? 'border-red-400 focus:border-red-500 focus:ring-red-400' : 'border-neutral-border focus:border-brand focus:ring-brand'
+                  ]"
                 />
+                <p v-if="errors.city" class="text-[11px] text-red-500 mt-1">{{ errors.city }}</p>
               </div>
             </div>
 
@@ -248,25 +341,32 @@ const cooperationTypes = [
             </div>
 
             <!-- Agreement -->
-            <label class="flex items-start gap-2 text-[11px] text-neutral-muted cursor-pointer select-none">
-              <input 
-                v-model="partnerForm.agree"
-                type="checkbox" 
-                required
-                class="w-3.5 h-3.5 rounded text-brand focus:ring-0 accent-[#016C8A] mt-0.5 cursor-pointer shrink-0" 
-              />
-              <span>
-                Я согласен на обработку моих персональных данных в соответствии с <router-link to="/privacy" target="_blank" class="text-brand underline hover:text-[#01556D]">политикой конфиденциальности</router-link>
-              </span>
-            </label>
+            <div>
+              <label class="flex items-start gap-2 text-[11px] text-neutral-muted cursor-pointer select-none">
+                <input 
+                  v-model="partnerForm.agree"
+                  type="checkbox" 
+                  class="w-3.5 h-3.5 rounded text-brand focus:ring-0 accent-[#016C8A] mt-0.5 cursor-pointer shrink-0" 
+                />
+                <span>
+                  Я согласен на обработку моих персональных данных в соответствии с <router-link to="/privacy" target="_blank" class="text-brand underline hover:text-[#01556D]">политикой конфиденциальности</router-link>
+                </span>
+              </label>
+              <p v-if="errors.agree" class="text-[11px] text-red-500 mt-1">{{ errors.agree }}</p>
+            </div>
+
+            <div v-if="submitError" class="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
+              {{ submitError }}
+            </div>
 
             <!-- Submit Button -->
             <div class="pt-2">
               <button 
                 type="submit" 
-                class="w-full sm:w-auto px-8 py-3 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs sm:text-sm font-semibold transition cursor-pointer shadow-xs"
+                :disabled="isSubmitting"
+                class="w-full sm:w-auto px-8 py-3 rounded-lg bg-brand hover:bg-[#01556D] disabled:bg-neutral-muted text-white text-xs sm:text-sm font-semibold transition cursor-pointer shadow-xs"
               >
-                Отправить заявку на партнерство
+                {{ isSubmitting ? 'Отправка...' : 'Отправить заявку на партнерство' }}
               </button>
             </div>
 

@@ -1,13 +1,15 @@
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import { useFormValidation } from '../composables/useFormValidation.js';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { resolveAsset } from '../utils/assets.js';
 import { getProductBySlug } from '../data/products.js';
 import { formatRub } from '../composables/useCart.js';
 import { useHomepage } from '../composables/useHomepage.js';
 import { useNews } from '../composables/useNews.js';
+import { submitLead } from '../lib/medusa.js';
 
+const route = useRoute();
 const router = useRouter();
 const {
   homepage,
@@ -242,6 +244,8 @@ const contactForm = ref({
 
 const contactErrors = ref({});
 const contactSuccess = ref(false);
+const contactSubmitting = ref(false);
+const contactSubmitError = ref('');
 
 function validateContactPhone() {
   const err = validatePhoneNumber(contactForm.value.phone);
@@ -270,9 +274,10 @@ function handleContactPhoneInput(e) {
   });
 }
 
-function submitContactForm(e) {
+async function submitContactForm(e) {
   if (e) e.preventDefault();
-  if (showOverlays.value) return;
+  if (showOverlays.value || contactSubmitting.value) return;
+  contactSubmitError.value = '';
   const errs = {};
   if (!contactForm.value.name.trim()) {
     errs.name = 'Укажите ваше имя';
@@ -287,18 +292,41 @@ function submitContactForm(e) {
   contactErrors.value = errs;
   if (Object.keys(errs).length > 0) return;
 
-  contactSuccess.value = true;
-  contactForm.value = {
-    name: '',
-    phone: '',
-    city: '',
-    model: '',
-    comment: '',
-    agree: false,
-  };
-  setTimeout(() => {
-    contactSuccess.value = false;
-  }, 7000);
+  contactSubmitting.value = true;
+  try {
+    const topic = contactForm.value.model.trim() || 'Консультация / общий вопрос';
+    await submitLead({
+      eventType: 'contact',
+      eventTitle: 'Форма обратной связи (главная / контакты)',
+      topic,
+      pageUrl: typeof window !== 'undefined' ? window.location.href : '',
+      fields: [
+        { label: 'Ваше имя', value: contactForm.value.name.trim() },
+        { label: 'Телефон', value: contactForm.value.phone.trim() },
+        { label: 'Ваш регион / город', value: contactForm.value.city.trim() || 'Не указан' },
+        { label: 'Интересующая модель / услуга', value: contactForm.value.model.trim() || 'Не указана' },
+        { label: 'Ваш вопрос', value: contactForm.value.comment.trim() || 'Не указан' },
+        { label: 'Согласие на обработку ПДн', value: contactForm.value.agree ? 'Да' : 'Нет' },
+      ],
+    });
+
+    contactSuccess.value = true;
+    contactForm.value = {
+      name: '',
+      phone: '',
+      city: '',
+      model: '',
+      comment: '',
+      agree: false,
+    };
+    setTimeout(() => {
+      contactSuccess.value = false;
+    }, 7000);
+  } catch (err) {
+    contactSubmitError.value = err?.message || 'Не удалось отправить заявку. Попробуйте ещё раз или позвоните нам.';
+  } finally {
+    contactSubmitting.value = false;
+  }
 }
 
 function scrollToContacts(presetMessage = '') {
@@ -312,6 +340,13 @@ function scrollToContacts(presetMessage = '') {
 }
 
 onMounted(() => {
+  const initialSubject = typeof route.query.subject === 'string' && route.query.subject.trim()
+    ? route.query.subject.trim()
+    : (typeof window !== 'undefined' && window.__apeksContactSubject ? String(window.__apeksContactSubject) : '');
+  if (initialSubject) {
+    contactForm.value.model = initialSubject;
+    if (typeof window !== 'undefined') delete window.__apeksContactSubject;
+  }
   window.showHeroSlide = showHeroSlide;
   window.nextHeroSlide = nextHeroSlide;
   window.prevHeroSlide = prevHeroSlide;
@@ -1033,6 +1068,10 @@ onUnmounted(() => {
                   Заявка принята! Менеджер отдела продаж свяжется с вами в течение 15 минут.
                 </div>
 
+                <div v-if="contactSubmitError" class="p-3 rounded-lg bg-red-950/60 border border-red-500/40 text-red-300 text-xs text-center font-medium">
+                  {{ contactSubmitError }}
+                </div>
+
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
                   <div>
                     <label class="flex items-center gap-2.5 text-[11px] text-slate-400 cursor-pointer group">
@@ -1048,9 +1087,10 @@ onUnmounted(() => {
 
                   <button
                     type="submit"
-                    class="inline-flex items-center justify-center h-10 px-6 rounded-lg bg-brand hover:bg-[#01556D] text-white font-semibold text-xs tracking-wide transition shadow-md whitespace-nowrap shrink-0 cursor-pointer"
+                    :disabled="contactSubmitting"
+                    class="inline-flex items-center justify-center h-10 px-6 rounded-lg bg-brand hover:bg-[#01556D] disabled:bg-slate-600 text-white font-semibold text-xs tracking-wide transition shadow-md whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Оставить заявку
+                    {{ contactSubmitting ? 'Отправка...' : 'Оставить заявку' }}
                   </button>
                 </div>
               </form>

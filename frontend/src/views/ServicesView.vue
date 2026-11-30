@@ -1,15 +1,26 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { services } from '../data/services.js';
+import { useFormValidation } from '../composables/useFormValidation.js';
+import { submitLead } from '../lib/medusa.js';
 
 onMounted(() => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
+const {
+  onPhoneKeyDown,
+  onPhoneInput,
+  validatePhoneNumber
+} = useFormValidation();
+
 // Modal state
 const isModalOpen = ref(false);
 const activeService = ref(null);
 const isSubmitted = ref(false);
+const isSubmitting = ref(false);
+const submitError = ref('');
+const errors = ref({});
 
 const formData = ref({
   name: '',
@@ -23,13 +34,16 @@ const formData = ref({
 function openServiceModal(service) {
   activeService.value = service;
   isSubmitted.value = false;
+  isSubmitting.value = false;
+  submitError.value = '';
+  errors.value = {};
   formData.value = {
     name: '',
     phone: '',
     company: '',
     city: '',
     comment: '',
-    agree: true
+    agree: false
   };
   isModalOpen.value = true;
 }
@@ -38,21 +52,78 @@ function closeModal() {
   isModalOpen.value = false;
   activeService.value = null;
   isSubmitted.value = false;
+  isSubmitting.value = false;
+  submitError.value = '';
+  errors.value = {};
 }
 
-function submitServiceRequest() {
-  if (!formData.value.name || !formData.value.phone) return;
+function validatePhone() {
+  const err = validatePhoneNumber(formData.value.phone);
+  if (err) errors.value.phone = err;
+  else delete errors.value.phone;
+  return !err;
+}
 
-  const payload = {
-    serviceId: activeService.value?.id,
-    serviceTitle: activeService.value?.title,
-    modalSubject: activeService.value?.modalSubject,
-    ...formData.value,
-    submittedAt: new Date().toISOString()
+function handlePhoneKeyDown(e) {
+  const phoneRef = {
+    get value() { return formData.value.phone; },
+    set value(v) { formData.value.phone = v; }
   };
+  onPhoneKeyDown(e, phoneRef, () => {
+    if (errors.value.phone) validatePhone();
+  });
+}
 
-  console.log('[APEKS Services] Submitted request:', payload);
-  isSubmitted.value = true;
+function handlePhoneInput(e) {
+  const phoneRef = {
+    get value() { return formData.value.phone; },
+    set value(v) { formData.value.phone = v; }
+  };
+  onPhoneInput(e, phoneRef, () => {
+    if (errors.value.phone) validatePhone();
+  });
+}
+
+async function submitServiceRequest() {
+  if (isSubmitting.value) return;
+  submitError.value = '';
+  const errs = {};
+  if (!formData.value.name.trim()) {
+    errs.name = 'Укажите ваше имя';
+  }
+  const pErr = validatePhoneNumber(formData.value.phone);
+  if (pErr) errs.phone = pErr;
+  if (!formData.value.agree) {
+    errs.agree = 'Необходимо согласие на обработку персональных данных';
+  }
+  errors.value = errs;
+  if (Object.keys(errs).length > 0) return;
+
+  isSubmitting.value = true;
+  try {
+    const serviceTitle = activeService.value?.title || 'Услуга APEKS';
+    await submitLead({
+      eventType: 'service',
+      eventTitle: 'Заявка на услугу',
+      topic: activeService.value?.modalSubject || serviceTitle,
+      pageUrl: typeof window !== 'undefined' ? window.location.href : '',
+      fields: [
+        { label: 'Услуга', value: serviceTitle },
+        { label: 'Тема обращения', value: activeService.value?.modalSubject || serviceTitle },
+        { label: 'Ваше имя', value: formData.value.name.trim() },
+        { label: 'Телефон', value: formData.value.phone.trim() },
+        { label: 'Организация', value: formData.value.company.trim() || 'Не указана' },
+        { label: 'Город / Регион', value: formData.value.city.trim() || 'Не указан' },
+        { label: 'Комментарий к заявке', value: formData.value.comment.trim() || 'Не указан' },
+        { label: 'Согласие на обработку ПДн', value: formData.value.agree ? 'Да' : 'Нет' },
+      ],
+    });
+    isSubmitted.value = true;
+  } catch (err) {
+    submitError.value = err?.message || 'Не удалось отправить заявку. Попробуйте ещё раз или свяжитесь с нами по телефону.';
+  } finally {
+    isSubmitting.value = false;
+  }
 }
 </script>
 
@@ -218,10 +289,13 @@ function submitServiceRequest() {
             <input 
               v-model="formData.name"
               type="text" 
-              required
               placeholder="Иван Иванов"
-              class="w-full h-10 px-3 rounded-lg border border-neutral-border text-xs sm:text-sm text-neutral-dark focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+              :class="[
+                'w-full h-10 px-3 rounded-lg border text-xs sm:text-sm text-neutral-dark focus:outline-none focus:ring-1',
+                errors.name ? 'border-red-400 focus:border-red-500 focus:ring-red-400' : 'border-neutral-border focus:border-brand focus:ring-brand'
+              ]"
             />
+            <p v-if="errors.name" class="text-[11px] text-red-500 mt-1">{{ errors.name }}</p>
           </div>
 
           <!-- Phone -->
@@ -230,12 +304,19 @@ function submitServiceRequest() {
               Телефон <span class="text-red-500">*</span>
             </label>
             <input 
-              v-model="formData.phone"
+              :value="formData.phone"
+              @keydown="handlePhoneKeyDown"
+              @input="handlePhoneInput"
+              @blur="validatePhone"
               type="tel" 
-              required
+              maxlength="18"
               placeholder="+7 (___) ___-__-__"
-              class="w-full h-10 px-3 rounded-lg border border-neutral-border text-xs sm:text-sm text-neutral-dark focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+              :class="[
+                'w-full h-10 px-3 rounded-lg border text-xs sm:text-sm text-neutral-dark focus:outline-none focus:ring-1',
+                errors.phone ? 'border-red-400 focus:border-red-500 focus:ring-red-400' : 'border-neutral-border focus:border-brand focus:ring-brand'
+              ]"
             />
+            <p v-if="errors.phone" class="text-[11px] text-red-500 mt-1">{{ errors.phone }}</p>
           </div>
 
           <!-- Company / Email -->
@@ -272,17 +353,23 @@ function submitServiceRequest() {
           </div>
 
           <!-- Privacy Agreement -->
-          <label class="flex items-start gap-2 text-[11px] text-neutral-muted cursor-pointer select-none">
-            <input 
-              v-model="formData.agree"
-              type="checkbox" 
-              required
-              class="w-3.5 h-3.5 rounded text-brand focus:ring-0 accent-[#016C8A] mt-0.5 cursor-pointer shrink-0" 
-            />
-            <span>
-              Я согласен на обработку моих персональных данных в соответствии с <router-link to="/privacy" target="_blank" class="text-brand underline hover:text-[#01556D]">политикой конфиденциальности</router-link>
-            </span>
-          </label>
+          <div>
+            <label class="flex items-start gap-2 text-[11px] text-neutral-muted cursor-pointer select-none">
+              <input 
+                v-model="formData.agree"
+                type="checkbox" 
+                class="w-3.5 h-3.5 rounded text-brand focus:ring-0 accent-[#016C8A] mt-0.5 cursor-pointer shrink-0" 
+              />
+              <span>
+                Я согласен на обработку моих персональных данных в соответствии с <router-link to="/privacy" target="_blank" class="text-brand underline hover:text-[#01556D]">политикой конфиденциальности</router-link>
+              </span>
+            </label>
+            <p v-if="errors.agree" class="text-[11px] text-red-500 mt-1">{{ errors.agree }}</p>
+          </div>
+
+          <div v-if="submitError" class="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
+            {{ submitError }}
+          </div>
 
           <!-- Buttons -->
           <div class="flex items-center justify-end gap-3 pt-2 border-t border-neutral-border">
@@ -295,9 +382,10 @@ function submitServiceRequest() {
             </button>
             <button 
               type="submit" 
-              class="px-6 py-2.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs sm:text-sm font-semibold transition cursor-pointer shadow-xs"
+              :disabled="isSubmitting"
+              class="px-6 py-2.5 rounded-lg bg-brand hover:bg-[#01556D] disabled:bg-neutral-muted text-white text-xs sm:text-sm font-semibold transition cursor-pointer shadow-xs"
             >
-              Отправить заявку
+              {{ isSubmitting ? 'Отправка...' : 'Отправить заявку' }}
             </button>
           </div>
 
