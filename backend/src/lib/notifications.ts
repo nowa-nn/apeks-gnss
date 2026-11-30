@@ -166,11 +166,15 @@ async function telegramApiCall(method: string, payload: Record<string, unknown>)
     throw new Error("TELEGRAM_BOT_TOKEN is not configured")
   }
   const apiBase = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/$/, "")
+  const relaySecret = process.env.TELEGRAM_RELAY_SECRET
   const response = await fetch(`${apiBase}/bot${token}/${method}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(relaySecret ? { "X-Relay-Secret": relaySecret } : {}),
+    },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(8000),
   })
   const body = (await response.json().catch(() => ({}))) as {
     ok?: boolean
