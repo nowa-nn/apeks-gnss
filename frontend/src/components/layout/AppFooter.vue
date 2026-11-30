@@ -32,16 +32,15 @@
               </div>
             </div>
             <div>
-              <span class="text-slate-500">Поддержка и сотрудничество: </span>
+              <span>Поддержка и сотрудничество: </span>
               <a href="tel:+79269730003" class="text-slate-200 font-semibold hover:text-brand transition whitespace-nowrap">+7 926 973-00-03</a>
             </div>
             <div>
-              <span class="text-slate-500">Эл. почта: </span>
+              <span>Эл. почта: </span>
               <a href="mailto:apeksgnss@mail.ru" class="text-slate-200 hover:text-brand transition font-medium">apeksgnss@mail.ru</a>
             </div>
             <p>БЦ «Орбион», Московская область, г. Одинцово, ул. Западная, д.181</p>
             <p>Пн–Пт с 09:00 до 18:00 (МСК)</p>
-            <p class="text-slate-500 pt-1">АПЕКС ГНСС РУС | ОГРНИП 325554300013172 | ИНН 551901408473</p>
           </div>
         </div>
 
@@ -87,7 +86,7 @@
       </div>
 
       <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-slate-500 text-[11px]">
-        <p>© 2026 ИП Гольцев Егор Евгеньевич (АПЕКС ГНСС РУС). Официальный представитель APEKS в России. Все права защищены.</p>
+        <p>АПЕКС ГНСС РУС | ОГРНИП 325554300013172 | ИНН 551901408473. Официальный представитель APEKS в России. Все права защищены.</p>
       </div>
 
     </div>
