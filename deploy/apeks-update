@@ -8,6 +8,7 @@ repo='https://github.com/nowa-nn/apeks-gnss.git'
 releases='/opt/apeks/releases'
 front_releases='/var/www/apeks-releases'
 mkdir -p "$releases" "$front_releases"
+install -d -o apeks -g apeks -m 755 /var/lib/apeks
 install -d -o apeks -g apeks -m 755 /var/lib/apeks/uploads
 install -d -o apeks -g apeks -m 700 /var/lib/apeks/private-uploads
 
@@ -31,6 +32,7 @@ if [[ "$current" != "$releases/$sha" ]]; then
     npm run seed
     touch /var/lib/apeks/seeded
   fi
+  ./node_modules/.bin/medusa exec ./src/scripts/ensure-checkout.ts
   chown -R apeks:apeks "$candidate"
   install -m 644 "$candidate/deploy/nginx.conf" /etc/nginx/sites-available/apeks
   nginx -t

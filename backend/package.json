@@ -22,11 +22,13 @@
     "@medusajs/admin-sdk": "2.23.0",
     "@medusajs/cli": "2.23.0",
     "@medusajs/framework": "2.23.0",
-    "@medusajs/medusa": "2.23.0"
+    "@medusajs/medusa": "2.23.0",
+    "nodemailer": "^10.6.2"
   },
   "devDependencies": {
     "@swc/core": "^1.7.28",
     "@types/node": "^22.0.0",
+    "@types/nodemailer": "^8.0.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "ts-node": "^10.9.2",

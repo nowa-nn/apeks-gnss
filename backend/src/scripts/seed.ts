@@ -107,6 +107,13 @@ export default async function seed({ container }: ExecArgs) {
       rules: [{ attribute: "enabled_in_store", value: "true", operator: "eq" },
         { attribute: "is_return", value: "false", operator: "eq" }],
     },
+    { name: "Согласование доставки с менеджером — бесплатно", price_type: "flat", provider_id: "manual_manual",
+      service_zone_id: fulfillmentSet.service_zones[0].id, shipping_profile_id: profile.id,
+      type: { label: "Согласование с менеджером", description: "Способ и стоимость доставки уточняются менеджером после заказа", code: "manager_confirm" },
+      prices: [{ currency_code: "rub", amount: 0 }, { region_id: region.id, amount: 0 }],
+      rules: [{ attribute: "enabled_in_store", value: "true", operator: "eq" },
+        { attribute: "is_return", value: "false", operator: "eq" }],
+    },
   ] })
   await linkSalesChannelsToStockLocationWorkflow(container).run({
     input: { id: location.id, add: [channel.id] },
