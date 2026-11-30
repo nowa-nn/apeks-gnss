@@ -164,10 +164,12 @@ async function telegramApiCall(method: string, payload: Record<string, unknown>)
   if (!token) {
     throw new Error("TELEGRAM_BOT_TOKEN is not configured")
   }
-  const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+  const apiBase = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/$/, "")
+  const response = await fetch(`${apiBase}/bot${token}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(5000),
   })
   const body = (await response.json().catch(() => ({}))) as {
     ok?: boolean
@@ -235,7 +237,8 @@ async function sendEmailMessage(subject: string, text: string, html: string) {
   const recipients = getActiveEmailRecipients()
   const smtpHost = process.env.SMTP_HOST || "127.0.0.1"
   const smtpPort = Number(process.env.SMTP_PORT || 25)
-  const from = process.env.SMTP_FROM || '"APEKS GNSS" <noreply@apeksgnss.ru>'
+  const rawFrom = (process.env.SMTP_FROM || "noreply@apeksgnss.ru").trim()
+  const from = rawFrom.includes("<") ? rawFrom : `"APEKS GNSS" <${rawFrom}>`
 
   const transporter = nodemailer.createTransport({
     host: smtpHost,
