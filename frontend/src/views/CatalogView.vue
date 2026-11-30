@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { products } from '../data/products.js';
+import { resolveAsset } from '../utils/assets.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -57,17 +58,6 @@ function isCategoryActive(catId) {
     return selectedCategories.value.length === 0;
   }
   return selectedCategories.value.includes(catId);
-}
-
-function resolveAsset(url) {
-  if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('//') || url.startsWith('data:')) {
-    return url;
-  }
-  const clean = url.replace(/^\.?\//, '');
-  const isGhPages = typeof window !== 'undefined' && window.location.pathname.includes('/apeks-gnss');
-  const prefix = isGhPages ? '/apeks-gnss/' : '/';
-  return prefix + clean;
 }
 
 // Initialize from route query

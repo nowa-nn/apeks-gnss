@@ -1,5 +1,5 @@
 export function getMedusaBaseUrl() {
-  return (import.meta.env.VITE_MEDUSA_URL || 'https://130.49.149.59').replace(/\/$/, '');
+  return (import.meta.env.VITE_MEDUSA_URL || 'https://api.apeksgnss.ru').replace(/\/$/, '');
 }
 
 export function normalizeMediaUrl(url) {

@@ -10,7 +10,7 @@ export default defineConfig({
       }
     })
   ],
-  base: './',
+  base: process.env.VITE_BASE || './',
   build: {
     outDir: 'dist',
     assetsDir: 'assets',

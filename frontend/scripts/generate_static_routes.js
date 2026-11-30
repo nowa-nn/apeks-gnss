@@ -60,16 +60,27 @@ products.forEach(p => {
 const uniquePaths = [...new Set(staticPaths)];
 console.log(`Generating static route directories for ${uniquePaths.length} paths...`);
 
+const useRootBase = process.env.VITE_BASE === '/';
+const normalizedRootHtml = useRootBase
+  ? indexHtml
+      .replace(/(src|href)=["']\.\/assets\//g, '$1="/assets/')
+      .replace(/(src|href)=["']assets\//g, '$1="/assets/')
+  : indexHtml;
+
+if (useRootBase && normalizedRootHtml !== indexHtml) {
+  fs.writeFileSync(path.join(distDir, 'index.html'), normalizedRootHtml, 'utf8');
+}
+
 uniquePaths.forEach(relPath => {
   const targetDir = path.join(distDir, relPath);
   fs.mkdirSync(targetDir, { recursive: true });
 
   const segments = relPath.split('/').filter(Boolean);
   const depth = segments.length;
-  const prefix = '../'.repeat(depth);
+  const prefix = useRootBase ? '/' : '../'.repeat(depth);
 
-  // Adjust relative asset paths for subdirectories
-  const customizedHtml = indexHtml
+  // Adjust asset paths for subdirectories
+  const customizedHtml = normalizedRootHtml
     .replace(/(src|href)=["']\.\/assets\//g, `$1="${prefix}assets/`)
     .replace(/(src|href)=["']assets\//g, `$1="${prefix}assets/`);
 
