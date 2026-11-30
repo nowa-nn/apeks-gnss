@@ -108,8 +108,11 @@ async function submitCallback() {
   try {
     await submitLead({
       eventType: 'callback',
-      eventTitle: 'Обратный звонок (форма в шапке)',
-      topic: 'Заказ обратного звонка',
+      eventTitle: 'Обратный звонок из шапки сайта',
+      formSource: 'Модальное окно «Перезвоните мне» (кнопка в шапке сайта)',
+      topic: form.value.question.trim()
+        ? `Обратный звонок: ${form.value.question.trim().slice(0, 80)}`
+        : 'Заказ обратного звонка',
       pageUrl: typeof window !== 'undefined' ? window.location.href : '',
       fields: [
         { label: 'Ваше имя', value: form.value.name.trim() },

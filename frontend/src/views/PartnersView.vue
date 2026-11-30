@@ -76,6 +76,7 @@ async function submitPartnerForm() {
     await submitLead({
       eventType: 'partner',
       eventTitle: 'Заявка на партнёрство',
+      formSource: 'Форма для партнёров и дилеров (/partners)',
       topic: partnerForm.value.businessType,
       pageUrl: typeof window !== 'undefined' ? window.location.href : '',
       fields: [

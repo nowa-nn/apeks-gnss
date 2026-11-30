@@ -104,7 +104,8 @@ async function submitServiceRequest() {
     const serviceTitle = activeService.value?.title || 'Услуга APEKS';
     await submitLead({
       eventType: 'service',
-      eventTitle: 'Заявка на услугу',
+      eventTitle: `Заявка на услугу: ${serviceTitle}`,
+      formSource: `Персональная форма услуги «${serviceTitle}» (/services)`,
       topic: activeService.value?.modalSubject || serviceTitle,
       pageUrl: typeof window !== 'undefined' ? window.location.href : '',
       fields: [

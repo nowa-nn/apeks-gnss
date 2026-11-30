@@ -143,7 +143,7 @@ function handleVideoClick(vid) {
   if (vid?.videoUrl) {
     navigateOrUrl(vid.videoUrl);
   } else {
-    scrollToContacts(vid?.contactSubject || vid?.title || '');
+    scrollToContacts(vid?.contactSubject || vid?.title || '', `Блок видео: ${vid?.title || 'Видеообзор'}`);
   }
 }
 
@@ -160,7 +160,7 @@ function handleDownload(dl) {
     return;
   }
   const label = typeof dl === 'string' ? dl : dl?.contactSubject || dl?.title || '';
-  scrollToContacts(label);
+  scrollToContacts(label, `Запрос материалов / инструкций: ${label || 'Материалы'}`);
 }
 
 function handleNewsClick(item) {
@@ -246,6 +246,7 @@ const contactErrors = ref({});
 const contactSuccess = ref(false);
 const contactSubmitting = ref(false);
 const contactSubmitError = ref('');
+const contactTriggerSource = ref('');
 
 function validateContactPhone() {
   const err = validatePhoneNumber(contactForm.value.phone);
@@ -295,12 +296,19 @@ async function submitContactForm(e) {
   contactSubmitting.value = true;
   try {
     const topic = contactForm.value.model.trim() || 'Консультация / общий вопрос';
+    const formSource = contactTriggerSource.value
+      ? `Нижняя форма обратной связи (переход: ${contactTriggerSource.value})`
+      : 'Нижняя форма обратной связи на главной странице (блок «Контакты» / футер)';
     await submitLead({
       eventType: 'contact',
-      eventTitle: 'Форма обратной связи (главная / контакты)',
+      eventTitle: 'Заявка с нижней формы обратной связи',
+      formSource,
       topic,
       pageUrl: typeof window !== 'undefined' ? window.location.href : '',
       fields: [
+        ...(contactTriggerSource.value
+          ? [{ label: 'Откуда перешёл пользователь', value: contactTriggerSource.value }]
+          : []),
         { label: 'Ваше имя', value: contactForm.value.name.trim() },
         { label: 'Телефон', value: contactForm.value.phone.trim() },
         { label: 'Ваш регион / город', value: contactForm.value.city.trim() || 'Не указан' },
@@ -311,6 +319,7 @@ async function submitContactForm(e) {
     });
 
     contactSuccess.value = true;
+    contactTriggerSource.value = '';
     contactForm.value = {
       name: '',
       phone: '',
@@ -329,12 +338,15 @@ async function submitContactForm(e) {
   }
 }
 
-function scrollToContacts(presetMessage = '') {
+function scrollToContacts(presetMessage = '', triggerLabel = '') {
   const el = document.getElementById('contacts');
   if (el) {
     el.scrollIntoView({ behavior: 'smooth' });
     if (presetMessage && typeof presetMessage === 'string') {
       contactForm.value.model = presetMessage;
+    }
+    if (triggerLabel && typeof triggerLabel === 'string') {
+      contactTriggerSource.value = triggerLabel;
     }
   }
 }
@@ -583,7 +595,7 @@ onUnmounted(() => {
             </div>
             <button
               type="button"
-              @click="scrollToContacts(srv.contactSubject || srv.title)"
+              @click="scrollToContacts(srv.contactSubject || srv.title, `Карточка услуги на главной: ${srv.title}`)"
               class="mt-4 text-xs font-semibold text-brand hover:underline text-left cursor-pointer"
             >
               {{ srv.buttonText }}
@@ -730,7 +742,7 @@ onUnmounted(() => {
           </div>
           <button
             type="button"
-            @click="scrollToContacts(homepage.videosSection.contactSubject)"
+            @click="scrollToContacts(homepage.videosSection.contactSubject, 'Кнопка в разделе видео на главной')"
             class="hidden md:inline-flex items-center justify-center px-4 py-2 rounded-lg bg-brand hover:bg-[#01556D] border border-brand hover:border-[#01556D] text-white text-xs font-semibold transition shadow-xs cursor-pointer"
           >
             {{ homepage.videosSection.buttonText }}
