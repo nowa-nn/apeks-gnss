@@ -941,7 +941,6 @@ onUnmounted(() => {
                     </a>
                   </div>
                 </div>
-                <div class="w-px h-8 bg-white/10 hidden sm:block"></div>
                 <div>
                   <span class="block text-[10px] text-slate-500 uppercase tracking-wider mb-1">{{ homepage.contactsSection.emailLabel }}</span>
                   <a :href="'mailto:' + homepage.contactsSection.email" class="text-white font-bold hover:text-brand transition">
