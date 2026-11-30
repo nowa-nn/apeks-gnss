@@ -11,6 +11,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const body = (req.body || {}) as {
       eventType?: string
       eventTitle?: string
+      formSource?: string
       topic?: string
       pageUrl?: string
       fields?: Array<{ label?: string; value?: unknown }>
@@ -18,6 +19,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
 
     const eventType = String(body.eventType || "contact").trim().slice(0, 80)
     const eventTitle = String(body.eventTitle || "Обращение с сайта").trim().slice(0, 160)
+    const formSource = String(body.formSource || "").trim().slice(0, 240)
     const topic = String(body.topic || "").trim().slice(0, 240)
     const pageUrl = String(body.pageUrl || "").trim().slice(0, 500)
 
@@ -40,6 +42,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const delivery = await sendLeadNotification({
       eventType,
       eventTitle,
+      formSource,
       topic,
       pageUrl,
       fields,

@@ -22,6 +22,7 @@ export interface NotificationField {
 export interface LeadNotificationInput {
   eventType: string
   eventTitle: string
+  formSource?: string
   topic?: string
   pageUrl?: string
   fields: NotificationField[]
@@ -323,11 +324,22 @@ export async function sendLeadNotification(input: LeadNotificationInput) {
   const timestamp = formatMoscowTime()
   const fields = cleanFields(input.fields)
   const topic = String(input.topic || "").trim()
+  const formSource = String(input.formSource || "").trim() || input.eventTitle
 
-  const subject = `${modePrefix}${input.eventTitle}${topic ? ` — ${topic}` : ""} | APEKS GNSS`
+  const subject = `${modePrefix}[${formSource}] ${input.eventTitle}${topic ? ` — ${topic}` : ""} | APEKS GNSS`
+
+  const metaFields: NotificationField[] = [
+    { label: "Событие", value: input.eventTitle },
+    { label: "Форма / Источник", value: formSource },
+    ...(topic ? [{ label: "Тема обращения", value: topic }] : []),
+    ...(input.pageUrl ? [{ label: "Страница отправки", value: input.pageUrl }] : []),
+    { label: "Время (МСК)", value: timestamp },
+  ]
+  const allRows = [...metaFields, ...fields]
 
   const textLines = [
     `Событие: ${input.eventTitle}`,
+    `Форма / Источник: ${formSource}`,
     ...(topic ? [`Тема: ${topic}`] : []),
     `Время (МСК): ${timestamp}`,
     ...(input.pageUrl ? [`Страница: ${input.pageUrl}`] : []),
@@ -336,35 +348,35 @@ export async function sendLeadNotification(input: LeadNotificationInput) {
     ...fields.map((f) => `- ${f.label}: ${f.value}`),
   ]
 
-  const htmlRows = fields
-    .map(
-      (f) =>
-        `<tr><td style="padding:6px 10px;border:1px solid #e2e8f0;font-weight:600;background:#f8fafc;width:220px;">${escapeHtml(
-          f.label
-        )}</td><td style="padding:6px 10px;border:1px solid #e2e8f0;">${escapeHtml(
-          f.value
-        ).replace(/\n/g, "<br>")}</td></tr>`
-    )
+  const htmlRows = allRows
+    .map((f, idx) => {
+      const isMeta = idx < metaFields.length
+      const bg = isMeta ? "#eef6f9" : "#f8fafc"
+      return `<tr><td style="padding:7px 10px;border:1px solid #e2e8f0;font-weight:600;background:${bg};width:230px;">${escapeHtml(
+        f.label
+      )}</td><td style="padding:7px 10px;border:1px solid #e2e8f0;">${escapeHtml(
+        f.value
+      ).replace(/\n/g, "<br>")}</td></tr>`
+    })
     .join("")
 
   const html = `
     <div style="font-family:Inter,Arial,sans-serif;color:#0f172a;max-width:680px;">
-      <h2 style="margin:0 0 8px;color:#016C8A;">${escapeHtml(modePrefix + input.eventTitle)}</h2>
-      ${topic ? `<p style="margin:0 0 6px;"><strong>Тема:</strong> ${escapeHtml(topic)}</p>` : ""}
-      <p style="margin:0 0 6px;color:#475569;font-size:13px;"><strong>Время (МСК):</strong> ${escapeHtml(timestamp)}</p>
-      ${
-        input.pageUrl
-          ? `<p style="margin:0 0 14px;color:#475569;font-size:13px;"><strong>Страница:</strong> ${escapeHtml(
-              input.pageUrl
-            )}</p>`
-          : ""
-      }
+      <div style="margin:0 0 10px;padding:10px 14px;border-left:4px solid #016C8A;background:#f0f9ff;">
+        <div style="font-size:12px;color:#0369a1;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">${escapeHtml(
+          formSource
+        )}</div>
+        <h2 style="margin:4px 0 0;color:#0f172a;font-size:18px;">${escapeHtml(
+          modePrefix + input.eventTitle
+        )}</h2>
+      </div>
       <table style="border-collapse:collapse;width:100%;font-size:14px;">${htmlRows}</table>
     </div>
   `
 
   const tgLines = [
     `📩 <b>${escapeHtml(modePrefix + input.eventTitle)}</b>`,
+    `<b>Форма / Источник:</b> ${escapeHtml(formSource)}`,
     ...(topic ? [`<b>Тема:</b> ${escapeHtml(topic)}`] : []),
     `<b>Время (МСК):</b> ${escapeHtml(timestamp)}`,
     ...(input.pageUrl ? [`<b>Страница:</b> ${escapeHtml(input.pageUrl)}`] : []),
@@ -397,7 +409,11 @@ export async function sendOrderNotification(input: OrderNotificationInput) {
   const currency = input.currencyCode || "rub"
 
   const firstItemName = input.items[0]?.title || "Оборудование APEKS"
-  const subject = `${modePrefix}Новый заказ ${orderLabel} (${firstItemName}) | APEKS GNSS`
+  const formSource =
+    input.checkoutMode === "simplified"
+      ? "Страница упрощённого чекаута (/checkout, без онлайн-оплаты)"
+      : "Страница полного чекаута (/checkout-full)"
+  const subject = `${modePrefix}[${formSource}] Новый заказ ${orderLabel} (${firstItemName}) | APEKS GNSS`
 
   const itemsText = input.items.map((item, idx) => {
     const variantPart = item.variantTitle ? ` [${item.variantTitle}]` : ""
@@ -409,6 +425,7 @@ export async function sendOrderNotification(input: OrderNotificationInput) {
   })
 
   const userFields = cleanFields([
+    { label: "Форма / Источник", value: formSource },
     { label: "ФИО / Получатель", value: input.customerName },
     { label: "Телефон", value: input.phone },
     ...(input.email ? [{ label: "Email", value: input.email }] : []),
