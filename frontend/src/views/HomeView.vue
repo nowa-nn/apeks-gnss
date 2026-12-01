@@ -128,6 +128,20 @@ function featuredProduct(item) {
   return getProductBySlug(item?.slug) || {};
 }
 
+function featuredSlug(item) {
+  return getProductBySlug(item?.slug)?.slug || item?.slug || '';
+}
+
+function resolveSlideLink(link) {
+  if (!link) return '/catalog';
+  const m = String(link).match(/^\/products?\/([^/?#]+)(.*)$/);
+  if (m) {
+    const prod = getProductBySlug(m[1]);
+    if (prod?.slug) return `/product/${prod.slug}${m[2] || ''}`;
+  }
+  return link;
+}
+
 function featuredPrice(item) {
   const prod = featuredProduct(item);
   return formatRub(typeof prod?.price === 'number' ? prod.price : 0);
@@ -454,7 +468,7 @@ onUnmounted(() => {
                 </p>
                 <div class="pt-1 md:pt-2">
                   <router-link
-                    :to="slide.buttonLink || '/catalog'"
+                    :to="resolveSlideLink(slide.buttonLink)"
                     class="inline-flex items-center px-5 py-2.5 md:px-6 md:py-3 rounded-md md:rounded-lg bg-brand hover:bg-brand-dark text-white font-semibold text-xs md:text-sm transition shadow-sm"
                   >
                     <span>{{ slide.buttonText || 'Смотреть в каталоге' }}</span>
@@ -630,7 +644,7 @@ onUnmounted(() => {
             v-for="(item, idx) in homepage.featuredSection.items"
             :key="item.id || idx"
             @click.capture="handleBlockClick($event, 'featured', idx)"
-            @click="!showOverlays && router.push(`/product/${item.slug}`)"
+            @click="!showOverlays && router.push(`/product/${featuredSlug(item)}`)"
             :class="[
               'product-item bg-white rounded-lg border border-neutral-border hover:border-brand transition p-5 flex flex-col justify-between hover:shadow-xs group cursor-pointer',
               editOutline('featured', idx)
@@ -654,7 +668,7 @@ onUnmounted(() => {
                 <span class="text-lg font-bold text-neutral-dark">{{ featuredPrice(item) }}</span>
               </div>
               <router-link
-                :to="`/product/${item.slug}`"
+                :to="`/product/${featuredSlug(item)}`"
                 class="block w-full py-2.5 rounded bg-brand hover:bg-[#01556D] text-white text-xs font-semibold transition text-center cursor-pointer"
               >
                 {{ item.buttonText || 'Подробнее' }}

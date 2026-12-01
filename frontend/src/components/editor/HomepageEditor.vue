@@ -621,7 +621,7 @@ function setSelectedIndex(idx) {
                 </div>
                 <div>
                   <label class="block font-semibold text-neutral-dark mb-1">Ссылка кнопки</label>
-                  <input v-model="currentSlide.buttonLink" type="text" class="w-full h-9 px-3 rounded-lg border border-neutral-border focus:outline-none focus:border-brand" placeholder="/product/ap10" />
+                  <input v-model="currentSlide.buttonLink" type="text" class="w-full h-9 px-3 rounded-lg border border-neutral-border focus:outline-none focus:border-brand" placeholder="/product/apeks_ap10" />
                   <select
                     @change="$event.target.value && (currentSlide.buttonLink = $event.target.value)"
                     class="mt-1.5 w-full h-8 px-2.5 rounded-lg border border-neutral-border bg-[#F8FAFC] text-[11px]"
@@ -814,7 +814,7 @@ function setSelectedIndex(idx) {
                   <span class="font-bold">Товары в подборке (цены из Medusa)</span>
                   <button
                     type="button"
-                    @click="addListItem('featured', homepage.featuredSection.items, { slug: products[0]?.slug || 'ap10', description: products[0]?.shortDesc || '', customImage: '', buttonText: 'Подробнее' })"
+                    @click="addListItem('featured', homepage.featuredSection.items, { slug: products[0]?.slug || 'apeks_ap10', description: products[0]?.shortDesc || '', customImage: '', buttonText: 'Подробнее' })"
                     class="px-2.5 py-1 rounded bg-brand text-white font-semibold cursor-pointer"
                   >
                     + Добавить

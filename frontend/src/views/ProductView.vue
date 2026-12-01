@@ -275,6 +275,13 @@ watch(
       quantity.value = 1;
       includeSoftware.value = false;
       includeController.value = false;
+      if (newProd.slug && route.params.slug !== newProd.slug) {
+        router.replace({
+          path: `/product/${newProd.slug}`,
+          query: route.query,
+          hash: route.hash,
+        });
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   },
