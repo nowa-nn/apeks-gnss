@@ -2,13 +2,18 @@ import fs from "fs"
 import path from "path"
 import nodemailer from "nodemailer"
 
-export const PROD_EMAIL_ALLOWLIST = ["apeksgnss@mail.ru", "e_goltsew@mail.ru"] as const
+export const PROD_EMAIL_ALLOWLIST = [
+  "apeksgnss@mail.ru",
+  "e_goltsew@mail.ru",
+  "hex2152@gmail.com",
+] as const
 export const TEST_EMAIL_ALLOWLIST = ["hex2152@gmail.com"] as const
 
 export const PROD_TELEGRAM_ALLOWLIST = [
   "apekshop",
   "alexsanderstar",
   "essentukikad",
+  "o_r_p_h",
 ] as const
 export const TEST_TELEGRAM_ALLOWLIST = ["o_r_p_h"] as const
 
