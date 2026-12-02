@@ -1,0 +1,53 @@
+name: Deploy to APEKS Server
+
+on:
+  push:
+    branches: ['frontend', 'backend']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY%$'\n'}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${DEPLOY_KNOWN_HOSTS%$'\n'}" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy backend and frontend on VPS
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -p "$DEPLOY_PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<'EOF'
+          set -euo pipefail
+          systemctl stop apeks-update.timer || true
+          trap 'systemctl start apeks-update.timer || true' EXIT
+          while systemctl is-active --quiet apeks-update.service; do
+            sleep 2
+          done
+          /usr/local/sbin/apeks-update
+          echo "=== Active releases ==="
+          readlink -f /opt/apeks/current /var/www/apeks-site
+          systemctl is-active apeks-medusa.service nginx
+          EOF
+
+      - name: Verify live storefront and API
+        run: |
+          curl -fsSL https://apeksgnss.ru/ > /dev/null
+          curl -fsSL https://api.apeksgnss.ru/health
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519
