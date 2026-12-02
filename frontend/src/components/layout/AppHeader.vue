@@ -16,6 +16,8 @@ function openCallbackModal() {
 
 const isCatalogOpen = ref(false);
 const catalogContainerRef = ref(null);
+const isPhoneDropdownOpen = ref(false);
+const phoneDropdownRef = ref(null);
 
 function toggleCatalog(event) {
   if (event) {
@@ -32,11 +34,15 @@ function handleClickOutside(event) {
   if (isCatalogOpen.value && catalogContainerRef.value && !catalogContainerRef.value.contains(event.target)) {
     isCatalogOpen.value = false;
   }
+  if (isPhoneDropdownOpen.value && phoneDropdownRef.value && !phoneDropdownRef.value.contains(event.target)) {
+    isPhoneDropdownOpen.value = false;
+  }
 }
 
 function handleKeydown(event) {
   if (event.key === 'Escape') {
     isCatalogOpen.value = false;
+    isPhoneDropdownOpen.value = false;
   }
 }
 
@@ -55,6 +61,7 @@ onUnmounted(() => {
 
 watch(() => route.fullPath, () => {
   isCatalogOpen.value = false;
+  isPhoneDropdownOpen.value = false;
 });
 
 function toggleDropdown(id) {
@@ -148,11 +155,57 @@ function handleSearch(e) {
             Заказать звонок
           </button>
 
-          <!-- Direct Phone with Email underneath -->
+          <!-- Direct Phone with Dropdown & Email underneath -->
           <div class="hidden md:flex flex-col items-end justify-center">
-            <a href="tel:+79269730003" class="text-neutral-dark font-bold text-sm lg:text-[15px] hover:text-brand transition whitespace-nowrap leading-tight">
-              +7 926 973-00-03
-            </a>
+            <div class="flex items-center gap-1">
+              <a href="tel:+79269730003" class="text-neutral-dark font-bold text-sm lg:text-[15px] hover:text-brand transition whitespace-nowrap leading-tight">
+                +7 926 973-00-03
+              </a>
+              <div
+                ref="phoneDropdownRef"
+                class="relative flex items-center"
+                @mouseleave="isPhoneDropdownOpen = false"
+              >
+                <button
+                  type="button"
+                  @mouseenter="isPhoneDropdownOpen = true"
+                  @click="isPhoneDropdownOpen = !isPhoneDropdownOpen"
+                  class="p-0.5 text-neutral-muted hover:text-brand transition rounded focus:outline-none cursor-pointer"
+                  aria-label="Дополнительные номера телефонов"
+                  :aria-expanded="isPhoneDropdownOpen"
+                  aria-haspopup="true"
+                >
+                  <svg
+                    class="w-3.5 h-3.5 transition-transform duration-150"
+                    :class="{ 'rotate-180 text-brand': isPhoneDropdownOpen }"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+                <div
+                  v-show="isPhoneDropdownOpen"
+                  class="absolute right-0 top-full pt-2 z-50"
+                >
+                  <div class="w-48 bg-white rounded-md shadow-xl border border-neutral-border py-1.5">
+                    <a
+                      href="tel:+79998019252"
+                      class="block px-4 py-2 text-sm font-bold text-neutral-dark hover:bg-brand-light hover:text-brand transition-colors whitespace-nowrap"
+                    >
+                      +7 999 801-92-52
+                    </a>
+                    <a
+                      href="tel:+79288202300"
+                      class="block px-4 py-2 text-sm font-bold text-neutral-dark hover:bg-brand-light hover:text-brand transition-colors whitespace-nowrap"
+                    >
+                      +7 928 820-23-00
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
             <a href="mailto:apeksgnss@mail.ru" class="text-[11px] text-neutral-muted hover:text-brand transition whitespace-nowrap mt-0.5 leading-tight">
               apeksgnss@mail.ru
             </a>
