@@ -77,6 +77,16 @@ function scrollToContacts(subject) {
   if (window.scrollToContacts) window.scrollToContacts(subject);
 }
 
+function scrollToAbout(e) {
+  if (e) e.preventDefault();
+  const el = document.getElementById('about');
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth' });
+  } else {
+    router.push({ path: '/', hash: '#about' });
+  }
+}
+
 function filterStoreProducts(val) {
   if (window.filterStoreProducts) window.filterStoreProducts(val);
 }
@@ -229,7 +239,7 @@ function handleSearch(e) {
           <router-link to="/instructions" class="hover:text-brand transition whitespace-nowrap">Инструкции</router-link>
           <router-link to="/news" class="hover:text-brand transition whitespace-nowrap">Новости</router-link>
           <router-link to="/partners" class="hover:text-brand transition whitespace-nowrap">Партнерам</router-link>
-          <router-link to="/" class="hover:text-brand transition whitespace-nowrap">О компании</router-link>
+          <a href="/#about" @click="scrollToAbout" class="hover:text-brand transition whitespace-nowrap">О компании</a>
           <a href="#contacts" @click="scrollToContacts('')" class="hover:text-brand transition whitespace-nowrap">Контакты</a>
         </div>
 

@@ -86,6 +86,16 @@ function scrollToContacts(subject) {
   }
 }
 
+function scrollToAbout(e) {
+  if (e) e.preventDefault();
+  const el = document.getElementById('about');
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth' });
+  } else {
+    router.push({ path: '/', hash: '#about' });
+  }
+}
+
 function filterStoreProducts(query) {
   const q = query.trim().toLowerCase();
   const items = document.querySelectorAll('.product-item');
@@ -197,7 +207,7 @@ onMounted(() => {
             <router-link to="/instructions" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Инструкции и ПО</router-link>
             <router-link to="/news" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Новости</router-link>
             <router-link to="/partners" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Партнерам</router-link>
-            <router-link to="/" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">О компании</router-link>
+            <a href="/#about" @click="toggleMobileMenu(); scrollToAbout($event)" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">О компании</a>
             <a href="#contacts" @click="toggleMobileMenu(); scrollToContacts('')" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Контакты</a>
           </div>
         </div>

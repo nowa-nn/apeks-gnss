@@ -683,8 +683,9 @@ onUnmounted(() => {
     <!-- 5. ОФИЦИАЛЬНЫЙ ПРЕДСТАВИТЕЛЬ APEKS В РОССИИ                 -->
     <!-- ============================================================ -->
     <section
+      id="about"
       @click.capture="handleBlockClick($event, 'about', 0)"
-      :class="['py-14 bg-white', editOutline('about')]"
+      :class="['py-14 bg-white scroll-mt-24', editOutline('about')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
         <span
@@ -989,11 +990,8 @@ onUnmounted(() => {
 
               <div class="pt-3 flex flex-wrap items-start gap-5 text-xs text-slate-400 border-t border-white/10">
                 <div>
-                  <span class="block text-[10px] text-slate-500 uppercase tracking-wider mb-1">{{ homepage.contactsSection.phoneLabel }}</span>
-                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <a :href="homepage.contactsSection.phoneHref || 'tel:+79269730003'" class="text-white font-bold hover:text-brand transition whitespace-nowrap">
-                      {{ homepage.contactsSection.phone }}
-                    </a>
+                  <span class="block text-[10px] text-slate-500 uppercase tracking-wider mb-1">Продажи</span>
+                  <div class="flex flex-col gap-1">
                     <a href="tel:+79998019252" class="text-white font-bold hover:text-brand transition whitespace-nowrap">
                       +7 999 801-92-52
                     </a>
@@ -1001,6 +999,12 @@ onUnmounted(() => {
                       +7 928 820-23-00
                     </a>
                   </div>
+                </div>
+                <div>
+                  <span class="block text-[10px] text-slate-500 uppercase tracking-wider mb-1">Продажи, поддержка, сотрудничество</span>
+                  <a :href="homepage.contactsSection.phoneHref || 'tel:+79269730003'" class="text-white font-bold hover:text-brand transition whitespace-nowrap">
+                    {{ homepage.contactsSection.phone }}
+                  </a>
                 </div>
                 <div>
                   <span class="block text-[10px] text-slate-500 uppercase tracking-wider mb-1">{{ homepage.contactsSection.emailLabel }}</span>

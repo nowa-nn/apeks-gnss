@@ -26,13 +26,13 @@
             <div>
               <span class="text-slate-500 block text-[11px]">Отдел продаж:</span>
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
-                <a href="tel:+79269730003" class="text-white font-bold text-sm hover:text-brand transition whitespace-nowrap">+7 926 973-00-03</a>
                 <a href="tel:+79998019252" class="text-white font-bold text-sm hover:text-brand transition whitespace-nowrap">+7 999 801-92-52</a>
                 <a href="tel:+79288202300" class="text-white font-bold text-sm hover:text-brand transition whitespace-nowrap">+7 928 820-23-00</a>
+                <a href="tel:+79269730003" class="text-white font-bold text-sm hover:text-brand transition whitespace-nowrap">+7 926 973-00-03</a>
               </div>
             </div>
             <div>
-              <span>Поддержка и сотрудничество: </span>
+              <span>Поддержка: </span>
               <a href="tel:+79269730003" class="text-slate-200 font-semibold hover:text-brand transition whitespace-nowrap">+7 926 973-00-03</a>
             </div>
             <div>
@@ -41,6 +41,10 @@
             </div>
             <p>БЦ «Орбион», Московская область, г. Одинцово, ул. Западная, д.181</p>
             <p>Пн–Пт с 09:00 до 18:00 (МСК)</p>
+            <div>
+              <span>По вопросам сотрудничества: </span>
+              <a href="tel:+79269730003" class="text-slate-200 font-semibold hover:text-brand transition whitespace-nowrap">+7 926 973-00-03</a>
+            </div>
           </div>
         </div>
 
@@ -73,7 +77,7 @@
         </div>
 
         <!-- Col 4: Компания (Без глобального сайта) -->
-        <div class="space-y-2" id="about">
+        <div class="space-y-2">
           <h4 class="font-bold text-white uppercase text-[11px] tracking-wider">О компании</h4>
           <ul class="space-y-1.5 text-slate-400">
             <li><router-link to="/partners" class="hover:text-white transition">Партнерам и дилерам</router-link></li>
