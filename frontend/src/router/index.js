@@ -10,6 +10,7 @@ import ServicesView from '../views/ServicesView.vue';
 import InstructionsView from '../views/InstructionsView.vue';
 import PartnersView from '../views/PartnersView.vue';
 import NewsView from '../views/NewsView.vue';
+import VideosView from '../views/VideosView.vue';
 import UniversalPageView from '../views/UniversalPageView.vue';
 
 const isGhPages = typeof window !== 'undefined' && window.location.hostname.includes('github.io');
@@ -88,6 +89,12 @@ const routes = [
     name: 'News',
     component: NewsView,
     alias: ['/novosti']
+  },
+  {
+    path: '/videos',
+    name: 'Videos',
+    component: VideosView,
+    alias: ['/video']
   },
   {
     path: '/news/:slug',

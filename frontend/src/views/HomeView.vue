@@ -8,6 +8,7 @@ import { formatRub } from '../composables/useCart.js';
 import { useHomepage } from '../composables/useHomepage.js';
 import { useNews } from '../composables/useNews.js';
 import { submitLead } from '../lib/medusa.js';
+import VideoPlayerModal from '../components/common/VideoPlayerModal.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -153,9 +154,11 @@ function featuredImage(item) {
   return resolveAsset(prod?.mainImage || 'assets/client_title_apeks_ap10.png');
 }
 
+const activeVideo = ref(null);
+
 function handleVideoClick(vid) {
   if (vid?.videoUrl) {
-    navigateOrUrl(vid.videoUrl);
+    activeVideo.value = vid;
   } else {
     scrollToContacts(vid?.contactSubject || vid?.title || '', `Блок видео: ${vid?.title || 'Видеообзор'}`);
   }
@@ -755,13 +758,12 @@ onUnmounted(() => {
             <h2 class="text-2xl font-bold text-neutral-dark">{{ homepage.videosSection.title }}</h2>
             <p class="text-xs text-neutral-muted mt-1">{{ homepage.videosSection.subtitle }}</p>
           </div>
-          <button
-            type="button"
-            @click="scrollToContacts(homepage.videosSection.contactSubject, 'Кнопка в разделе видео на главной')"
-            class="hidden md:inline-flex items-center justify-center px-4 py-2 rounded-lg bg-brand hover:bg-[#01556D] border border-brand hover:border-[#01556D] text-white text-xs font-semibold transition shadow-xs cursor-pointer"
+          <router-link
+            to="/videos"
+            class="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-brand hover:bg-[#01556D] border border-brand hover:border-[#01556D] text-white text-xs font-semibold transition shadow-xs"
           >
             {{ homepage.videosSection.buttonText }}
-          </button>
+          </router-link>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -803,6 +805,8 @@ onUnmounted(() => {
       </div>
     </section>
 
+    <VideoPlayerModal :video="activeVideo" @close="activeVideo = null" />
+
     <!-- ============================================================ -->
     <!-- 6. ЦЕНТР ЗАГРУЗОК                                            -->
     <!-- ============================================================ -->
@@ -842,7 +846,7 @@ onUnmounted(() => {
             :key="dl.id || idx"
             @click.capture="handleBlockClick($event, 'downloads', idx)"
             :class="[
-              'p-4 rounded-lg bg-white border border-neutral-border flex items-center justify-between shadow-xs',
+              'p-4 rounded-lg bg-white border border-neutral-border flex items-center justify-between gap-3 shadow-xs',
               editOutline('downloads', idx)
             ]"
           >
@@ -853,7 +857,7 @@ onUnmounted(() => {
             <button
               type="button"
               @click="handleDownload(dl)"
-              class="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs font-semibold transition cursor-pointer shadow-xs"
+              class="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs font-semibold transition cursor-pointer shadow-xs shrink-0"
             >
               {{ dl.buttonText || 'Скачать' }}
             </button>

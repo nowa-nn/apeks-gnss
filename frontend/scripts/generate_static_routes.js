@@ -37,6 +37,7 @@ const staticPaths = [
   'partneram',
   'dealers',
   'news',
+  'videos',
   'novosti',
   'page-template',
   'template',
