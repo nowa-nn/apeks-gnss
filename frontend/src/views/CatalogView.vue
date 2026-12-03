@@ -970,7 +970,7 @@ function goToProduct(slug) {
                     <img 
                       :src="resolveAsset(prod.mainImage)" 
                       :alt="prod.title" 
-                      class="max-h-36 sm:max-h-40 w-auto object-contain  transition duration-300"
+                      class="max-h-36 sm:max-h-40 w-auto max-w-full h-auto object-contain transition duration-300"
                       loading="lazy"
                     />
                   </div>

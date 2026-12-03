@@ -361,7 +361,7 @@ watch(
                 :src="resolveAsset(activeImage)" 
                 :alt="product.title" 
                 @click="openLightbox"
-                class="max-h-[320px] sm:max-h-[400px] lg:max-h-[440px] w-auto max-w-full object-contain transition-all duration-300"
+                class="max-h-[320px] sm:max-h-[400px] lg:max-h-[440px] w-auto max-w-full h-auto object-contain transition-all duration-300"
               />
 
               <!-- Next Image Arrow (без подложки/кружков) -->
@@ -709,7 +709,7 @@ watch(
                 <img 
                   :src="resolveAsset(rel.mainImage)" 
                   :alt="rel.title" 
-                  class="max-h-36 w-auto object-contain  transition duration-300"
+                  class="max-h-36 w-auto max-w-full h-auto object-contain transition duration-300"
                 />
               </div>
               <div class="text-[11px] text-neutral-muted">Артикул: {{ rel.article }}</div>
