@@ -127,7 +127,7 @@ const SiteEditorPage = () => {
                 Версия v{state.current.version} от {formatDate(state.current.saved_at)}
               </Badge>
             ) : (
-              <Badge color="blue">По умолчанию (из шаблона витрины)</Badge>
+              <Badge color="blue">По умолчанию (настройки витрины)</Badge>
             )}
           </div>
           {editorUrl ? (
