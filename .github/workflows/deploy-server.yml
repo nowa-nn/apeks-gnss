@@ -45,8 +45,8 @@ jobs:
 
       - name: Verify live storefront and API
         run: |
-          curl -fsSL https://apeksgnss.ru/ > /dev/null
-          curl -fsSL https://api.apeksgnss.ru/health
+          curl -fsSL --retry 6 --retry-delay 2 --retry-all-errors https://apeksgnss.ru/ > /dev/null
+          curl -fsSL --retry 15 --retry-delay 3 --retry-all-errors https://api.apeksgnss.ru/health
 
       - name: Cleanup SSH key
         if: always()
