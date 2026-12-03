@@ -1,20 +1,126 @@
 <script setup>
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { usePages } from '../composables/usePages.js';
 import { resolveAsset } from '../utils/assets.js';
+import { sanitizeEmbedVideoUrl, sanitizeRichTextHtml } from '../utils/sanitize.js';
 
 const props = defineProps({
-  // Allows direct injection of page data from Directus CMS API or parent view
   page: {
     type: Object,
-    default: null
-  }
+    default: null,
+  },
+  slug: {
+    type: String,
+    default: '',
+  },
+  customSlug: {
+    type: String,
+    default: '',
+  },
 });
 
+const route = useRoute();
+const router = useRouter();
+const {
+  customPages,
+  findPageBySlug,
+  isPagesLoaded,
+  loadPublicPages,
+  showOverlays,
+  activeTarget,
+  selectTarget,
+} = usePages();
+
+const routeSlug = computed(() =>
+  String(props.slug || props.customSlug || route.params.slug || route.params.customSlug || '')
+    .trim()
+    .toLowerCase()
+);
+
+const isTemplateRoute = computed(
+  () => route.name === 'PageTemplate' || (!routeSlug.value && !props.page)
+);
+
+const matchedCustomPage = computed(() => {
+  if (!routeSlug.value) return null;
+  return findPageBySlug(routeSlug.value, showOverlays.value);
+});
+
+const activePageIndex = computed(() => {
+  if (!matchedCustomPage.value) return -1;
+  return customPages.value.findIndex((p) => p.id === matchedCustomPage.value.id);
+});
+
+const defaultPage = {
+  id: 'default-preview',
+  title: 'Информационная страница APEKS',
+  subtitle: 'Раздел для публикации тематических статей, обзоров технологий, фотоматериалов и документов.',
+  blocks: [
+    {
+      id: 'block-1',
+      type: 'heading',
+      text: 'Обзор оборудования и решений',
+      subtitle: '',
+    },
+    {
+      id: 'block-2',
+      type: 'text',
+      heading: '',
+      content:
+        'Современные геодезические задачи требуют высокой скорости сбора пространственных данных при сохранении миллиметровой точности.\n\nСпутниковые приёмники и тахеометры APEKS разрабатываются с учётом жёстких условий эксплуатации на строительных площадках и в полевых изысканиях.',
+      quote: 'Точность и надёжность геодезического инструмента — основа безопасности любого строительного объекта.',
+    },
+    {
+      id: 'block-3',
+      type: 'image',
+      src: 'assets/banner-1-2-1.webp',
+      alt: 'Спутниковое геодезическое оборудование APEKS',
+      caption: 'Полевые испытания приёмников APEKS на объекте инфраструктурного строительства.',
+    },
+    {
+      id: 'block-4',
+      type: 'downloads',
+      heading: 'Файлы для скачивания',
+      description: 'Технические спецификации, методические материалы и инструкции.',
+      files: [
+        {
+          id: 'file-1',
+          name: 'Брошюра и технические характеристики AM02',
+          format: 'PDF',
+          size: '2,4 МБ',
+          url: 'assets/AM02_брошюра_RU.pdf',
+          filename: 'APEKS_AM02_Brochure.pdf',
+        },
+      ],
+    },
+  ],
+};
+
+const activePage = computed(() => {
+  if (props.page) return props.page;
+  if (matchedCustomPage.value) return matchedCustomPage.value;
+  if (isTemplateRoute.value) {
+    return customPages.value[0] || defaultPage;
+  }
+  return null;
+});
+
+watch(
+  [() => routeSlug.value, () => isPagesLoaded.value, () => matchedCustomPage.value, () => showOverlays.value],
+  ([slug, loaded, found, overlays]) => {
+    if (slug && loaded && !found && !overlays && !props.page) {
+      router.replace('/');
+    }
+  },
+  { immediate: true }
+);
+
 onMounted(() => {
+  loadPublicPages();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
-// Helper to resolve media URLs: handles Directus file UUIDs, absolute URLs, or local assets
 function resolveMedia(media) {
   if (!media) return '';
   if (typeof media === 'object' && media.id) {
@@ -23,250 +129,324 @@ function resolveMedia(media) {
   return resolveAsset(media);
 }
 
-// File download action
 function downloadFile(file) {
+  const url = resolveMedia(file?.url || file?.file);
+  if (!url) return;
   const link = document.createElement('a');
-  link.href = resolveMedia(file.url || file.file);
+  link.href = url;
   link.download = file.filename || file.name || 'document';
   link.target = '_blank';
-  link.rel = 'noopener';
+  link.rel = 'noopener noreferrer';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
 }
 
-// Default page data structure, mapped 1-to-1 to Directus collections / M2A blocks
-const defaultPage = {
-  title: 'Информационная страница APEKS',
-  subtitle: 'Раздел для публикации тематических статей, обзоров технологий, инструкций и корпоративных материалов.',
-  breadcrumbs: [
-    { label: 'Главная', path: '/' },
-    { label: 'Материалы', path: '' }
-  ],
-  // Standard Directus Block types: 'text' (WYSIWYG/HTML), 'image', 'video', 'downloads'
-  blocks: [
-    {
-      id: 'block-1',
-      type: 'text',
-      heading: 'Введение в технологию и обзор решения',
-      content: `<p class="text-base sm:text-lg font-medium text-neutral-dark mb-4">
-        Современные геодезические задачи требуют высокой скорости сбора пространственных данных при сохранении миллиметровой точности. В данном материале представлены ключевые методики применения оборудования APEKS.
-      </p>
-      <p class="mb-3.5">
-        Спутниковые геодезические приемники и смарт-тахеометры APEKS разрабатываются с учетом жестких условий эксплуатации на строительных площадках и в полевых изысканиях. Использование многочастотных платформ GNSS (1408 каналов) позволяет уверенно работать в условиях плотной городской застройки и залесенной местности.
-      </p>
-      <p class="mb-3.5">
-        Интеграция оптических и спутниковых измерений в едином полевом программном обеспечении ApekSurv обеспечивает сквозную передачу данных в CAD- и GIS-системы без потери атрибутивной информации.
-      </p>
-      <blockquote class="my-5 p-4 sm:p-5 border-l-4 border-brand bg-[#F8FAFC] rounded-r-lg font-medium text-neutral-dark italic">
-        «Точность и надежность геодезического инструмента — основа безопасности любого строительного объекта.»
-      </blockquote>`
-    },
-    {
-      id: 'block-2',
-      type: 'image',
-      src: 'assets/banner-1-2-1.webp',
-      alt: 'Спутниковое геодезическое оборудование APEKS в полевых условиях',
-      caption: 'Рис. 1 — Полевые испытания флагманского GNSS-приемника APEKS на объекте инфраструктурного строительства.'
-    },
-    {
-      id: 'block-3',
-      type: 'text',
-      heading: 'Ключевые эксплуатационные преимущества',
-      content: `<p class="mb-3.5">
-        Благодаря встроенным инерциальным модулям компенсации наклона вехи (IMU до 60°) геодезист может выполнять съемку труднодоступных точек — углов зданий, краев глубоких котлованов и подземных коммуникаций — без необходимости строгого удержания вехи по уровню.
-      </p>
-      <p class="mb-3.5">
-        Встроенные радиомодемы мощностью до 2 Вт в сочетании с внешними модемами ADL35 (до 35 Вт) гарантируют стабильный УКВ-канал передачи поправок на дистанциях до 15 км в условиях отсутствия сотовой связи.
-      </p>`
-    },
-    {
-      id: 'block-4',
-      type: 'video',
-      heading: 'Видеоматериал: Практика работы с оборудованием',
-      title: 'Полевой видеообзор и демонстрация лазерного центрирования',
-      description: 'Наглядная демонстрация работы лазерного модуля и съемки фасадов зданий с компенсацией угла наклона вехи.',
-      poster: 'assets/video_preview_lineup.jpg',
-      videoUrl: '',
-      caption: 'Видеозапись полевого тестирования на полигоне'
-    },
-    {
-      id: 'block-5',
-      type: 'downloads',
-      heading: 'Материалы и файлы для скачивания',
-      description: 'Официальные методические указания, технические спецификации и формы отчетов.',
-      files: [
-        {
-          id: 'file-1',
-          name: 'Методика выполнения спутниковых измерений в RTK',
-          format: 'PDF',
-          size: '2,4 МБ',
-          url: 'assets/AM02_брошюра_RU.pdf',
-          filename: 'Methodology_RTK_Survey_APEKS.pdf'
-        },
-        {
-          id: 'file-2',
-          name: 'Инструкция по настройке базовых станций и радиоканала ADL35',
-          format: 'PDF',
-          size: '3,7 МБ',
-          url: 'assets/AM02i_брошюра_RU.pdf',
-          filename: 'ADL35_Setup_Guide_APEKS.pdf'
-        }
-      ]
-    }
-  ]
-};
+function splitParagraphs(text) {
+  return String(text || '')
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
 
-const activePage = computed(() => props.page || defaultPage);
+function hasHtmlMarkup(text) {
+  return /<(p|br|strong|b|em|i|ul|ol|li|blockquote|h[1-6])\b/i.test(String(text || ''));
+}
+
+function selectPageBlock(blockIndex = null) {
+  if (!showOverlays.value) return;
+  const pageIdx = activePageIndex.value >= 0 ? activePageIndex.value : 0;
+  if (customPages.value[pageIdx]) {
+    selectTarget('pageBlock', pageIdx, 'pages', blockIndex);
+  }
+}
+
+function blockOutlineClass(blockIndex) {
+  if (!showOverlays.value || activePageIndex.value < 0) return '';
+  const isSelected =
+    activeTarget.value?.section === 'pageBlock' &&
+    activeTarget.value?.index === activePageIndex.value &&
+    activeTarget.value?.blockIndex === blockIndex;
+  return isSelected
+    ? 'outline outline-2 outline-[#016C8A] outline-offset-4 rounded-lg cursor-pointer'
+    : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#016C8A]/60 outline-offset-4 rounded-lg cursor-pointer transition';
+}
+
+function addBlockToActivePage(blockType) {
+  const page = activePage.value;
+  if (!page || activePageIndex.value < 0) return;
+  const id = `blk-${Date.now()}`;
+  let newBlock;
+  if (blockType === 'heading') {
+    newBlock = { id, type: 'heading', text: 'Новый заголовок', subtitle: '' };
+  } else if (blockType === 'image') {
+    newBlock = { id, type: 'image', src: 'assets/banner-1-2-1.webp', alt: '', caption: '' };
+  } else if (blockType === 'gallery') {
+    newBlock = {
+      id,
+      type: 'gallery',
+      heading: 'Фотогалерея',
+      items: [{ id: `gal-${Date.now()}`, src: 'assets/video_preview_lineup.jpg', alt: '', caption: '' }],
+    };
+  } else if (blockType === 'downloads') {
+    newBlock = {
+      id,
+      type: 'downloads',
+      heading: 'Файлы для скачивания',
+      description: '',
+      files: [],
+    };
+  } else {
+    newBlock = { id, type: 'text', heading: '', content: 'Новый текстовый блок страницы.', quote: '' };
+  }
+  page.blocks.push(newBlock);
+  selectPageBlock(page.blocks.length - 1);
+}
 </script>
 
 <template>
   <div class="bg-white min-h-screen">
-    <!-- Breadcrumbs (Max-w-7xl — одинаковая ширина с сеткой всего сайта) -->
-    <div class="max-w-7xl mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-3 bg-white">
-      <nav class="flex items-center gap-2 text-xs text-neutral-muted flex-wrap">
-        <router-link to="/" class="hover:text-brand transition flex items-center gap-1">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
-          </svg>
-          <span>Главная</span>
-        </router-link>
-        <span class="text-neutral-300">/</span>
-        <span class="text-neutral-dark font-medium">{{ activePage.title }}</span>
-      </nav>
+    <div v-if="!activePage && !isPagesLoaded" class="max-w-7xl mx-auto px-4 sm:px-8 py-16">
+      <div class="animate-pulse space-y-4">
+        <div class="h-8 bg-neutral-100 rounded w-1/3"></div>
+        <div class="h-4 bg-neutral-100 rounded w-2/3"></div>
+        <div class="h-64 bg-neutral-100 rounded-xl mt-6"></div>
+      </div>
     </div>
 
-    <!-- Main Content (Max-w-7xl — одинаковая ширина с сеткой всего сайта) -->
-    <article class="pt-2 pb-20 bg-white">
-      <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        
-        <!-- Header Block -->
-        <header class="mb-10 pb-5 border-b border-neutral-border">
-          <h1 class="text-2xl sm:text-4xl font-extrabold text-[#0B2530] tracking-tight leading-tight">
-            {{ activePage.title }}
-          </h1>
-          <p v-if="activePage.subtitle" class="text-sm sm:text-base text-neutral-muted mt-3 leading-relaxed">
-            {{ activePage.subtitle }}
-          </p>
-        </header>
+    <div v-else-if="!activePage && showOverlays" class="max-w-4xl mx-auto px-4 sm:px-8 py-16 text-center space-y-3">
+      <h1 class="text-xl font-bold text-neutral-dark">Страница ещё не создана</h1>
+      <p class="text-sm text-neutral-muted">
+        Откройте «Страницы» в верхней панели редактора, чтобы создать страницу по этой ссылке.
+      </p>
+    </div>
 
-        <!-- Dynamic Content Blocks (Directus M2A / JSON) -->
-        <div class="space-y-12 w-full">
-          
-          <template v-for="block in activePage.blocks" :key="block.id">
-            
-            <!-- 1. TEXT BLOCK (Прямой вывод HTML из Directus WYSIWYG) -->
-            <section v-if="block.type === 'text'" class="space-y-3">
-              <h2 v-if="block.heading" class="text-xl sm:text-2xl font-bold text-neutral-dark mb-3">
-                {{ block.heading }}
-              </h2>
+    <template v-else-if="activePage">
+      <div class="max-w-7xl mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-3 bg-white">
+        <nav class="flex items-center gap-2 text-xs text-neutral-muted flex-wrap">
+          <router-link to="/" class="hover:text-brand transition flex items-center gap-1">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+            </svg>
+            <span>Главная</span>
+          </router-link>
+          <span class="text-neutral-300">/</span>
+          <span class="text-neutral-dark font-medium">{{ activePage.title }}</span>
+        </nav>
+      </div>
 
-              <div 
-                v-if="block.content" 
-                v-html="block.content"
-                class="text-xs sm:text-sm text-neutral-muted leading-relaxed prose prose-neutral max-w-none"
-              ></div>
-            </section>
+      <article class="pt-2 pb-20 bg-white">
+        <div class="max-w-7xl mx-auto px-4 sm:px-8">
+          <header
+            @click="selectPageBlock(null)"
+            :class="[
+              'mb-10 pb-5 border-b border-neutral-border',
+              showOverlays && activePageIndex >= 0
+                ? activeTarget?.section === 'pageBlock' && activeTarget?.index === activePageIndex && activeTarget?.blockIndex === null
+                  ? 'outline outline-2 outline-[#016C8A] outline-offset-4 rounded-lg cursor-pointer'
+                  : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#016C8A]/60 outline-offset-4 rounded-lg cursor-pointer transition'
+                : ''
+            ]"
+          >
+            <h1 class="text-2xl sm:text-4xl font-extrabold text-[#0B2530] tracking-tight leading-tight">
+              {{ activePage.title }}
+            </h1>
+            <p v-if="activePage.subtitle" class="text-sm sm:text-base text-neutral-muted mt-3 leading-relaxed">
+              {{ activePage.subtitle }}
+            </p>
+          </header>
 
-            <!-- 2. IMAGE BLOCK -->
-            <section v-else-if="block.type === 'image'" class="space-y-2.5">
-              <div class="rounded-xl overflow-hidden border border-neutral-border bg-white shadow-xs">
-                <img 
-                  :src="resolveMedia(block.src || block.image)" 
-                  :alt="block.alt || activePage.title"
-                  class="w-full h-auto max-h-[520px] object-cover"
-                />
-              </div>
-              <p v-if="block.caption" class="text-[11px] sm:text-xs text-neutral-muted text-center italic">
-                {{ block.caption }}
-              </p>
-            </section>
+          <div class="space-y-10 w-full">
+            <template v-for="(block, bIdx) in activePage.blocks" :key="block.id || bIdx">
+              <!-- HEADING BLOCK -->
+              <section
+                v-if="block.type === 'heading'"
+                @click="selectPageBlock(bIdx)"
+                :class="['space-y-1.5', blockOutlineClass(bIdx)]"
+              >
+                <h2 class="text-xl sm:text-2xl font-bold text-[#0B2530] tracking-tight">
+                  {{ block.text || block.heading }}
+                </h2>
+                <p v-if="block.subtitle" class="text-xs sm:text-sm text-neutral-muted leading-relaxed">
+                  {{ block.subtitle }}
+                </p>
+              </section>
 
-            <!-- 3. VIDEO BLOCK -->
-            <section v-else-if="block.type === 'video'" class="space-y-3">
-              <h2 v-if="block.heading" class="text-xl sm:text-2xl font-bold text-neutral-dark">
-                {{ block.heading }}
-              </h2>
-
-              <div class="relative rounded-xl overflow-hidden border border-neutral-border bg-neutral-900 shadow-xs aspect-video flex items-center justify-center group">
-                <img 
-                  v-if="block.poster"
-                  :src="resolveMedia(block.poster)" 
-                  :alt="block.title"
-                  class="w-full h-full object-cover opacity-80"
-                />
-                
-                <!-- Play Overlay Button -->
-                <div class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black/30">
-                  <div class="w-16 h-16 rounded-full bg-white/95 text-brand flex items-center justify-center shadow-lg transition duration-200">
-                    <svg class="w-8 h-8 ml-1" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M8 5v14l11-7z"/>
-                    </svg>
-                  </div>
-                  <h3 v-if="block.title" class="text-white text-base sm:text-lg font-bold mt-4 max-w-lg drop-shadow">
-                    {{ block.title }}
-                  </h3>
-                  <p v-if="block.description" class="text-white/80 text-xs mt-1 max-w-md hidden sm:block drop-shadow">
-                    {{ block.description }}
-                  </p>
-                </div>
-              </div>
-
-              <p v-if="block.caption" class="text-[11px] sm:text-xs text-neutral-muted text-center italic">
-                {{ block.caption }}
-              </p>
-            </section>
-
-            <!-- 4. DOWNLOADS BLOCK -->
-            <section v-else-if="block.type === 'downloads'" class="space-y-4">
-              <div>
+              <!-- TEXT BLOCK -->
+              <section
+                v-else-if="block.type === 'text'"
+                @click="selectPageBlock(bIdx)"
+                :class="['space-y-3', blockOutlineClass(bIdx)]"
+              >
                 <h2 v-if="block.heading" class="text-xl sm:text-2xl font-bold text-neutral-dark">
                   {{ block.heading }}
                 </h2>
-                <p v-if="block.description" class="text-xs sm:text-sm text-neutral-muted mt-1">
-                  {{ block.description }}
-                </p>
-              </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div 
-                  v-for="file in block.files" 
-                  :key="file.id"
-                  class="p-4 rounded-xl border border-neutral-border bg-white shadow-xs flex items-center justify-between gap-4 hover:border-brand transition"
-                >
-                  <div class="flex items-center gap-3 truncate">
-                    <div class="w-10 h-10 rounded-lg bg-[#F8FAFC] border border-neutral-border/60 flex items-center justify-center shrink-0 text-brand">
-                      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
-                      </svg>
-                    </div>
-                    <div class="truncate">
-                      <h4 class="text-xs sm:text-sm font-bold text-neutral-dark truncate" :title="file.name">
-                        {{ file.name }}
-                      </h4>
-                      <p class="text-[11px] text-neutral-muted">
-                        {{ file.format }} • {{ file.size }}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button 
-                    type="button"
-                    @click="downloadFile(file)"
-                    class="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs font-semibold transition cursor-pointer shrink-0 shadow-xs"
-                    title="Скачать файл"
-                  >
-                    Скачать
-                  </button>
+                <div
+                  v-if="block.content && hasHtmlMarkup(block.content)"
+                  v-html="sanitizeRichTextHtml(block.content)"
+                  class="text-xs sm:text-sm text-neutral-muted leading-relaxed max-w-none"
+                ></div>
+                <div v-else-if="block.content" class="space-y-3 text-sm sm:text-[15px] text-neutral-dark leading-relaxed">
+                  <p v-for="(para, pIdx) in splitParagraphs(block.content)" :key="pIdx" class="whitespace-pre-line">
+                    {{ para }}
+                  </p>
                 </div>
-              </div>
-            </section>
 
-          </template>
+                <blockquote
+                  v-if="block.quote"
+                  class="my-4 p-4 sm:p-5 border-l-4 border-brand bg-[#F8FAFC] rounded-r-lg font-medium text-neutral-dark italic text-sm"
+                >
+                  {{ block.quote }}
+                </blockquote>
+              </section>
 
+              <!-- IMAGE BLOCK -->
+              <section
+                v-else-if="block.type === 'image'"
+                @click="selectPageBlock(bIdx)"
+                :class="['space-y-2.5', blockOutlineClass(bIdx)]"
+              >
+                <div v-if="block.src || block.image" class="rounded-xl overflow-hidden border border-neutral-border bg-white shadow-xs">
+                  <img
+                    :src="resolveMedia(block.src || block.image)"
+                    :alt="block.alt || activePage.title"
+                    class="w-full h-auto max-h-[540px] object-cover"
+                  />
+                </div>
+                <p v-if="block.caption" class="text-[11px] sm:text-xs text-neutral-muted text-center italic">
+                  {{ block.caption }}
+                </p>
+              </section>
+
+              <!-- PHOTO GALLERY BLOCK -->
+              <section
+                v-else-if="block.type === 'gallery'"
+                @click="selectPageBlock(bIdx)"
+                :class="['space-y-4', blockOutlineClass(bIdx)]"
+              >
+                <h2 v-if="block.heading" class="text-xl sm:text-2xl font-bold text-neutral-dark">
+                  {{ block.heading }}
+                </h2>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <figure
+                    v-for="(photo, idx) in block.items || []"
+                    :key="photo.id || idx"
+                    class="rounded-xl overflow-hidden border border-neutral-border bg-white shadow-xs flex flex-col"
+                  >
+                    <div class="aspect-[16/10] bg-[#F8FAFC] overflow-hidden">
+                      <img
+                        v-if="photo.src"
+                        :src="resolveMedia(photo.src)"
+                        :alt="photo.alt || photo.caption || activePage.title"
+                        class="w-full h-full object-cover"
+                      />
+                    </div>
+                    <figcaption v-if="photo.caption" class="px-3.5 py-2.5 text-xs text-neutral-muted border-t border-neutral-border/70">
+                      {{ photo.caption }}
+                    </figcaption>
+                  </figure>
+                </div>
+              </section>
+
+              <!-- VIDEO BLOCK -->
+              <section
+                v-else-if="block.type === 'video'"
+                @click="selectPageBlock(bIdx)"
+                :class="['space-y-3', blockOutlineClass(bIdx)]"
+              >
+                <h2 v-if="block.heading" class="text-xl sm:text-2xl font-bold text-neutral-dark">
+                  {{ block.heading }}
+                </h2>
+                <div
+                  v-if="sanitizeEmbedVideoUrl(block.videoUrl)"
+                  class="rounded-xl overflow-hidden border border-neutral-border bg-black aspect-video"
+                >
+                  <iframe
+                    :src="sanitizeEmbedVideoUrl(block.videoUrl)"
+                    class="w-full h-full border-0"
+                    allow="clipboard-write; autoplay; fullscreen"
+                    allowfullscreen
+                    :title="block.title || activePage.title"
+                  ></iframe>
+                </div>
+                <div v-else class="relative rounded-xl overflow-hidden border border-neutral-border bg-neutral-900 shadow-xs aspect-video flex items-center justify-center">
+                  <img
+                    v-if="block.poster"
+                    :src="resolveMedia(block.poster)"
+                    :alt="block.title"
+                    class="w-full h-full object-cover opacity-80"
+                  />
+                </div>
+                <p v-if="block.caption" class="text-[11px] sm:text-xs text-neutral-muted text-center italic">
+                  {{ block.caption }}
+                </p>
+              </section>
+
+              <!-- DOWNLOADS BLOCK -->
+              <section
+                v-else-if="block.type === 'downloads'"
+                @click="selectPageBlock(bIdx)"
+                :class="['space-y-4', blockOutlineClass(bIdx)]"
+              >
+                <div>
+                  <h2 v-if="block.heading" class="text-xl sm:text-2xl font-bold text-neutral-dark">
+                    {{ block.heading }}
+                  </h2>
+                  <p v-if="block.description" class="text-xs sm:text-sm text-neutral-muted mt-1">
+                    {{ block.description }}
+                  </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div
+                    v-for="file in block.files || []"
+                    :key="file.id"
+                    class="p-4 rounded-xl border border-neutral-border bg-white shadow-xs flex items-center justify-between gap-4 hover:border-brand transition"
+                  >
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-10 h-10 rounded-lg bg-[#F8FAFC] border border-neutral-border/60 flex items-center justify-center shrink-0 text-brand">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                        </svg>
+                      </div>
+                      <div class="min-w-0">
+                        <h4 class="text-xs sm:text-sm font-bold text-neutral-dark truncate" :title="file.name">
+                          {{ file.name }}
+                        </h4>
+                        <p class="text-[11px] text-neutral-muted">
+                          {{ [file.format, file.size].filter(Boolean).join(' • ') || 'Файл' }}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      @click.stop="downloadFile(file)"
+                      class="px-3.5 py-1.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs font-semibold transition cursor-pointer shrink-0 shadow-xs"
+                    >
+                      Скачать
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </template>
+          </div>
+
+          <!-- QUICK ADD BLOCKS BAR IN EDIT MODE -->
+          <div
+            v-if="showOverlays && activePageIndex >= 0"
+            class="mt-10 p-4 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 flex flex-wrap items-center gap-2"
+          >
+            <span class="text-xs font-medium text-zinc-600 mr-2">Добавить блок на страницу:</span>
+            <button type="button" @click="addBlockToActivePage('heading')" class="px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-900 cursor-pointer">+ Заголовок</button>
+            <button type="button" @click="addBlockToActivePage('text')" class="px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-900 cursor-pointer">+ Текст</button>
+            <button type="button" @click="addBlockToActivePage('image')" class="px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-900 cursor-pointer">+ Изображение</button>
+            <button type="button" @click="addBlockToActivePage('gallery')" class="px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-900 cursor-pointer">+ Фотогалерея</button>
+            <button type="button" @click="addBlockToActivePage('downloads')" class="px-3 py-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-900 cursor-pointer">+ Файлы</button>
+          </div>
         </div>
-
-      </div>
-    </article>
+      </article>
+    </template>
   </div>
 </template>

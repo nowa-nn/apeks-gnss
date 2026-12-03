@@ -44,6 +44,7 @@ async function adminRequest(path, token, options = {}) {
     ...options.headers,
   };
   const response = await fetch(`${apiUrl}${path}`, {
+    cache: 'no-store',
     ...options,
     headers,
   });
@@ -438,8 +439,21 @@ export async function syncCatalog() {
 }
 
 export async function fetchStoreCms(key) {
-  const { content } = await request(`/store/cms/${encodeURIComponent(key)}`);
-  return content || null;
+  if (!publishableKey) return null;
+  const response = await fetch(`${apiUrl}/store/cms/${encodeURIComponent(key)}`, {
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-publishable-api-key': publishableKey,
+    },
+  });
+  if (!response.ok) return null;
+  const body = await response.json().catch(() => ({}));
+  return body?.content || null;
+}
+
+export async function verifyAdminToken(token) {
+  return adminRequest('/admin/users/me', token);
 }
 
 export async function fetchStoreHomepage() {

@@ -109,6 +109,12 @@ const routes = [
     alias: ['/template', '/custom-page']
   },
   {
+    path: '/page/:slug',
+    name: 'CustomPagePrefixed',
+    component: UniversalPageView,
+    props: true,
+  },
+  {
     path: '/privacy',
     name: 'Privacy',
     component: PrivacyView,
@@ -129,6 +135,12 @@ const routes = [
   {
     path: '/terms',
     redirect: '/offer',
+  },
+  {
+    path: '/:customSlug',
+    name: 'CustomPage',
+    component: UniversalPageView,
+    props: true,
   },
   {
     path: '/:pathMatch(.*)*',

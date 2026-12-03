@@ -60,3 +60,30 @@ export const services = [
     modalSubject: 'Заявка на кредит и рассрочку'
   }
 ];
+
+export const DEFAULT_SERVICES = {
+  items: services,
+};
+
+export function cloneDefaultServices() {
+  return JSON.parse(JSON.stringify(DEFAULT_SERVICES));
+}
+
+export function mergeServicesWithDefaults(remoteData) {
+  const base = cloneDefaultServices();
+  if (!remoteData || typeof remoteData !== 'object' || !Array.isArray(remoteData.items)) {
+    return base;
+  }
+  return {
+    items: remoteData.items.filter(Boolean).map((srv, idx) => ({
+      id: String(srv.id || `srv-${Date.now()}-${idx}`),
+      title: String(srv.title || 'Услуга APEKS'),
+      shortDesc: String(srv.shortDesc || ''),
+      fullDesc: String(srv.fullDesc || ''),
+      features: Array.isArray(srv.features) ? srv.features.map(String) : [],
+      terms: String(srv.terms || ''),
+      actionText: String(srv.actionText || 'Отправить заявку'),
+      modalSubject: String(srv.modalSubject || srv.title || 'Заявка на услугу'),
+    })),
+  };
+}

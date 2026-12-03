@@ -52,3 +52,30 @@ export const ALL_VIDEOS = [
 ];
 
 export const HOME_VIDEOS = ALL_VIDEOS.slice(0, 3);
+
+export const DEFAULT_VIDEOS = {
+  items: ALL_VIDEOS,
+};
+
+export function cloneDefaultVideos() {
+  return JSON.parse(JSON.stringify(DEFAULT_VIDEOS));
+}
+
+export function mergeVideosWithDefaults(remoteData) {
+  const base = cloneDefaultVideos();
+  if (!remoteData || typeof remoteData !== 'object' || !Array.isArray(remoteData.items)) {
+    return base;
+  }
+  return {
+    items: remoteData.items.filter(Boolean).map((vid, idx) => ({
+      id: String(vid.id || `vid-${Date.now()}-${idx}`),
+      title: String(vid.title || 'Видеообзор'),
+      description: String(vid.description || ''),
+      duration: String(vid.duration || ''),
+      image: String(vid.image || 'assets/video_preview_lineup.jpg'),
+      linkText: String(vid.linkText || 'Смотреть видео'),
+      videoUrl: String(vid.videoUrl || ''),
+      contactSubject: String(vid.contactSubject || vid.title || 'Видео APEKS'),
+    })),
+  };
+}

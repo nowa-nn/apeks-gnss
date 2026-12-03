@@ -25,6 +25,7 @@ export function useNews() {
       image: 'assets/news_gnss_battle_2026.jpg',
       buttonText: 'Подробнее',
       linkUrl: '',
+      linkPageId: '',
       published: true,
     });
     editor.selectTarget('newsItem', 0, 'news');

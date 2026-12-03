@@ -1,10 +1,32 @@
 <script setup>
-import { ref } from 'vue';
-import { ALL_VIDEOS } from '../data/videos.js';
+import { computed, onMounted, ref } from 'vue';
+import { useVideosCms } from '../composables/useVideosCms.js';
 import { resolveAsset } from '../utils/assets.js';
 import VideoPlayerModal from '../components/common/VideoPlayerModal.vue';
 
+const {
+  videosData,
+  showOverlays,
+  activeTarget,
+  selectTarget,
+  addVideoCard,
+  loadPublicVideos,
+} = useVideosCms();
+
+const videosList = computed(() => videosData.value.items || []);
 const activeVideo = ref(null);
+
+onMounted(() => {
+  loadPublicVideos();
+});
+
+function handleVideoCardClick(vid, idx) {
+  if (showOverlays.value) {
+    selectTarget('videosCard', idx, 'videos');
+    return;
+  }
+  activeVideo.value = vid;
+}
 </script>
 
 <template>
@@ -19,20 +41,37 @@ const activeVideo = ref(null);
       </nav>
 
       <!-- Header -->
-      <div class="mb-8 pb-4 border-b border-neutral-border">
-        <h1 class="text-2xl sm:text-3xl font-bold text-neutral-dark">APEKS в работе</h1>
-        <p class="text-xs sm:text-sm text-neutral-muted mt-1.5">
-          Реальные полевые испытания, обзоры функционала и демонстрация работы оборудования в суровых условиях.
-        </p>
+      <div class="mb-8 pb-4 border-b border-neutral-border flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 class="text-2xl sm:text-3xl font-bold text-neutral-dark">APEKS в работе</h1>
+          <p class="text-xs sm:text-sm text-neutral-muted mt-1.5">
+            Реальные полевые испытания, обзоры функционала и демонстрация работы оборудования в суровых условиях.
+          </p>
+        </div>
+        <button
+          v-if="showOverlays"
+          type="button"
+          @click="addVideoCard"
+          class="inline-flex items-center px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer shrink-0"
+        >
+          + Добавить видео
+        </button>
       </div>
 
       <!-- Video Cards Grid -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div
-          v-for="vid in ALL_VIDEOS"
-          :key="vid.id"
-          @click="activeVideo = vid"
-          class="group cursor-pointer bg-white rounded-xl border border-neutral-border hover:border-brand transition shadow-xs overflow-hidden flex flex-col justify-between"
+          v-for="(vid, idx) in videosList"
+          :key="vid.id || idx"
+          @click="handleVideoCardClick(vid, idx)"
+          :class="[
+            'group cursor-pointer bg-white rounded-xl border border-neutral-border hover:border-brand transition shadow-xs overflow-hidden flex flex-col justify-between',
+            showOverlays
+              ? activeTarget?.section === 'videosCard' && activeTarget?.index === idx
+                ? 'outline outline-2 outline-[#016C8A]'
+                : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#016C8A]/60'
+              : ''
+          ]"
         >
           <div>
             <div class="relative h-48 sm:h-52 overflow-hidden bg-neutral-dark">
@@ -55,7 +94,7 @@ const activeVideo = ref(null);
             </div>
           </div>
           <div class="px-5 pb-5 pt-0">
-            <span class="text-xs font-semibold text-brand">{{ vid.linkText }}</span>
+            <span class="text-xs font-semibold text-brand">{{ vid.linkText || 'Смотреть видео' }}</span>
           </div>
         </div>
       </div>

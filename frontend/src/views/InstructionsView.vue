@@ -1,25 +1,47 @@
 <script setup>
-import { ref, onMounted } from 'vue';
-import { instructions } from '../data/instructions.js';
+import { computed, ref, onMounted } from 'vue';
+import { useInstructions } from '../composables/useInstructions.js';
 import { resolveAsset } from '../utils/assets.js';
 
+const {
+  instructionsData,
+  showOverlays,
+  activeTarget,
+  selectTarget,
+  addInstructionCard,
+  loadPublicInstructions,
+} = useInstructions();
+
+const instructionsList = computed(() => instructionsData.value.items || []);
+
 onMounted(() => {
+  loadPublicInstructions();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
 const downloadedItem = ref(null);
 const showNotification = ref(false);
 
-function triggerDownload(item) {
+function handleCardClick(idx) {
+  if (!showOverlays.value) return;
+  selectTarget('instructionsCard', idx, 'instructions');
+}
+
+function triggerDownload(item, idx) {
+  if (showOverlays.value) {
+    selectTarget('instructionsCard', idx, 'instructions');
+    return;
+  }
+  const url = resolveAsset(item.downloadUrl);
+  if (!url) return;
   downloadedItem.value = item;
   showNotification.value = true;
   
-  // Use anchor download
   const link = document.createElement('a');
-  link.href = resolveAsset(item.downloadUrl);
+  link.href = url;
   link.download = item.fileName || 'document.pdf';
   link.target = '_blank';
-  link.rel = 'noopener';
+  link.rel = 'noopener noreferrer';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -51,13 +73,23 @@ function triggerDownload(item) {
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
         
         <!-- Header -->
-        <div class="mb-8 pb-4 border-b border-neutral-border">
-          <h1 class="text-2xl sm:text-3xl font-extrabold text-[#0B2530] tracking-tight">
-            Инструкции и программное обеспечение APEKS
-          </h1>
-          <p class="text-xs sm:text-sm text-neutral-muted mt-2 max-w-3xl leading-relaxed">
-            Официальная техническая документация, руководства пользователя, установочные пакеты полевого ПО и актуальные калибровочные файлы для оборудования APEKS GNSS.
-          </p>
+        <div class="mb-8 pb-4 border-b border-neutral-border flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-[#0B2530] tracking-tight">
+              Инструкции и программное обеспечение APEKS
+            </h1>
+            <p class="text-xs sm:text-sm text-neutral-muted mt-2 max-w-3xl leading-relaxed">
+              Официальная техническая документация, руководства пользователя, установочные пакеты полевого ПО и актуальные калибровочные файлы для оборудования APEKS GNSS.
+            </p>
+          </div>
+          <button
+            v-if="showOverlays"
+            type="button"
+            @click="addInstructionCard"
+            class="inline-flex items-center px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer shrink-0"
+          >
+            + Добавить карточку
+          </button>
         </div>
 
         <!-- Download Notification Toast -->
@@ -81,9 +113,17 @@ function triggerDownload(item) {
         <!-- Instructions Cards Grid -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
           <div 
-            v-for="item in instructions" 
-            :key="item.id"
-            class="p-6 rounded-xl border border-neutral-border bg-white flex flex-col justify-between hover:border-brand transition shadow-xs"
+            v-for="(item, idx) in instructionsList" 
+            :key="item.id || idx"
+            @click="handleCardClick(idx)"
+            :class="[
+              'p-6 rounded-xl border border-neutral-border bg-white flex flex-col justify-between hover:border-brand transition shadow-xs',
+              showOverlays
+                ? activeTarget?.section === 'instructionsCard' && activeTarget?.index === idx
+                  ? 'outline outline-2 outline-[#016C8A] cursor-pointer'
+                  : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#016C8A]/60 cursor-pointer'
+                : ''
+            ]"
           >
             <div>
               <!-- Category and Format Row -->
@@ -113,7 +153,7 @@ function triggerDownload(item) {
 
               <button 
                 type="button"
-                @click="triggerDownload(item)"
+                @click.stop="triggerDownload(item, idx)"
                 class="w-full py-2.5 px-4 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs sm:text-sm font-semibold transition cursor-pointer shadow-xs inline-flex items-center justify-center gap-2"
               >
                 <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">

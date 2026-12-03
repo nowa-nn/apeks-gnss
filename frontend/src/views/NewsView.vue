@@ -2,7 +2,9 @@
 import { computed, ref, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useNews } from '../composables/useNews.js';
+import { usePages } from '../composables/usePages.js';
 import { resolveAsset } from '../utils/assets.js';
+import { isExternalHref, sanitizeHref } from '../utils/sanitize.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -15,6 +17,7 @@ const {
   addNewsItem,
   loadPublicNews,
 } = useNews();
+const { findPageById, getPagePath } = usePages();
 
 const selectedCategory = ref('all');
 
@@ -86,8 +89,8 @@ function editOutline(section, index = null) {
     activeTarget.value?.section === section &&
     (index === null || activeTarget.value?.index === index);
   return isSelected
-    ? 'relative ring-2 ring-brand ring-offset-2 cursor-pointer'
-    : 'relative ring-1 ring-transparent hover:ring-2 hover:ring-brand/70 hover:ring-offset-1 cursor-pointer transition';
+    ? 'relative outline outline-2 outline-[#016C8A] cursor-pointer'
+    : 'relative hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#016C8A]/60 cursor-pointer transition';
 }
 
 function handleEditClick(event, section, index = null) {
@@ -97,16 +100,28 @@ function handleEditClick(event, section, index = null) {
   selectTarget(section, index, 'news');
 }
 
+function resolveNewsTargetUrl(item) {
+  if (item?.linkPageId) {
+    const linked = findPageById(item.linkPageId);
+    if (linked?.slug) return getPagePath(linked);
+  }
+  if (item?.linkUrl) {
+    return sanitizeHref(item.linkUrl, '');
+  }
+  return '';
+}
+
 function openArticle(item, idx) {
   if (showOverlays.value) {
     selectTarget('newsItem', idx, 'news');
     return;
   }
-  if (item.linkUrl) {
-    if (item.linkUrl.startsWith('http://') || item.linkUrl.startsWith('https://')) {
-      window.open(item.linkUrl, '_blank', 'noopener,noreferrer');
+  const target = resolveNewsTargetUrl(item);
+  if (target) {
+    if (isExternalHref(target)) {
+      window.open(target, '_blank', 'noopener,noreferrer');
     } else {
-      router.push(item.linkUrl);
+      router.push(target);
     }
     return;
   }
@@ -154,13 +169,6 @@ function backToList() {
           @click.capture="handleEditClick($event, 'newsItem', activeArticleIndex)"
           :class="['space-y-6', editOutline('newsItem', activeArticleIndex)]"
         >
-          <span
-            v-if="showOverlays"
-            class="inline-block px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-          >
-            ✎ Нажмите для редактирования новости
-          </span>
-
           <div class="space-y-3">
             <div class="flex items-center gap-3 text-xs text-neutral-muted">
               <span v-if="activeArticle.category" class="px-2.5 py-0.5 rounded-full bg-brand/10 text-brand font-semibold">
@@ -212,12 +220,6 @@ function backToList() {
           :class="['mb-8 pb-4 border-b border-neutral-border flex flex-col sm:flex-row sm:items-end justify-between gap-4', editOutline('newsHeader')]"
         >
           <div>
-            <span
-              v-if="showOverlays"
-              class="inline-block mb-2 px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-            >
-              ✎ Заголовок раздела новостей
-            </span>
             <h1 class="text-2xl sm:text-3xl font-extrabold text-[#0B2530] tracking-tight">
               {{ newsData.title }}
             </h1>
@@ -230,7 +232,7 @@ function backToList() {
             v-if="showOverlays"
             type="button"
             @click.stop="addNewsItem"
-            class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs font-bold shadow-sm transition cursor-pointer shrink-0"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium shadow-xs transition cursor-pointer shrink-0"
           >
             + Добавить новость
           </button>

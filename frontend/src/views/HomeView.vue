@@ -8,7 +8,9 @@ import { calcDiscountPercent } from '../data/filterDefaults.js';
 import { formatRub } from '../composables/useCart.js';
 import { useHomepage } from '../composables/useHomepage.js';
 import { useNews } from '../composables/useNews.js';
+import { usePages } from '../composables/usePages.js';
 import { submitLead } from '../lib/medusa.js';
+import { isExternalHref, sanitizeHref } from '../utils/sanitize.js';
 import VideoPlayerModal from '../components/common/VideoPlayerModal.vue';
 
 const route = useRoute();
@@ -22,6 +24,7 @@ const {
   selectTarget,
 } = useHomepage();
 const { publishedNews } = useNews();
+const { findPageById, getPagePath } = usePages();
 
 const displayedNews = computed(() => {
   const all = publishedNews.value || [];
@@ -44,8 +47,8 @@ function editOutline(section, index = null) {
     activeTarget.value?.section === section &&
     (index === null || activeTarget.value?.index === index);
   return isSelected
-    ? 'relative ring-2 ring-brand ring-offset-2 cursor-pointer'
-    : 'relative ring-1 ring-transparent hover:ring-2 hover:ring-brand/70 hover:ring-offset-1 cursor-pointer transition';
+    ? 'relative outline outline-2 outline-[#016C8A] cursor-pointer'
+    : 'relative hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#016C8A]/60 cursor-pointer transition';
 }
 
 function handleBlockClick(event, section, index = null) {
@@ -118,11 +121,12 @@ watch(
 );
 
 function navigateOrUrl(url) {
-  if (!url) return;
-  if (url.startsWith('http://') || url.startsWith('https://')) {
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const safe = sanitizeHref(url, '');
+  if (!safe) return;
+  if (isExternalHref(safe)) {
+    window.open(safe, '_blank', 'noopener,noreferrer');
   } else {
-    router.push(url);
+    router.push(safe);
   }
 }
 
@@ -195,6 +199,13 @@ function handleDownload(dl) {
 }
 
 function handleNewsClick(item) {
+  if (item?.linkPageId) {
+    const linked = findPageById(item.linkPageId);
+    if (linked?.slug) {
+      router.push(getPagePath(linked));
+      return;
+    }
+  }
   if (item?.linkUrl) {
     navigateOrUrl(item.linkUrl);
   } else {
@@ -435,13 +446,6 @@ onUnmounted(() => {
             editOutline('hero', currentHeroSlide)
           ]"
         >
-          <span
-            v-if="showOverlays"
-            class="absolute top-3 right-3 z-30 px-2.5 py-1 rounded-lg bg-brand text-white text-[11px] font-bold shadow-md pointer-events-none"
-          >
-            ✎ Слайд {{ currentHeroSlide + 1 }} — Нажмите для правки
-          </span>
-
           <div
             v-for="(slide, idx) in heroSlides"
             :key="slide.id || idx"
@@ -522,13 +526,6 @@ onUnmounted(() => {
       :class="['py-12 bg-white', editOutline('catalog')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        <span
-          v-if="showOverlays"
-          class="inline-block mb-3 px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-        >
-          ✎ Блок: Каталог оборудования
-        </span>
-
         <div class="mb-8 pb-3 border-b border-neutral-border flex items-center justify-between">
           <h2 class="text-2xl font-bold text-neutral-dark">{{ homepage.catalogSection.title }}</h2>
           <router-link
@@ -588,13 +585,6 @@ onUnmounted(() => {
       :class="['py-12 bg-white', editOutline('services')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        <span
-          v-if="showOverlays"
-          class="inline-block mb-3 px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-        >
-          ✎ Блок: Услуги и сервис
-        </span>
-
         <div class="flex items-center justify-between mb-8 pb-3 border-b border-neutral-border">
           <h2 class="text-2xl font-bold text-neutral-dark">{{ homepage.servicesSection.title }}</h2>
           <router-link
@@ -645,13 +635,6 @@ onUnmounted(() => {
       :class="['py-12 bg-white', editOutline('featured')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        <span
-          v-if="showOverlays"
-          class="inline-block mb-3 px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-        >
-          ✎ Блок: Лучшие предложения
-        </span>
-
         <div class="mb-8 pb-3 border-b border-neutral-border">
           <h2 class="text-2xl font-bold text-neutral-dark">{{ homepage.featuredSection.title }}</h2>
         </div>
@@ -720,13 +703,6 @@ onUnmounted(() => {
       :class="['py-14 bg-white scroll-mt-24', editOutline('about')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        <span
-          v-if="showOverlays"
-          class="inline-block mb-3 px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-        >
-          ✎ Блок: О компании
-        </span>
-
         <div class="max-w-3xl mb-10">
           <h2 class="text-2xl font-bold text-neutral-dark">{{ homepage.aboutSection.title }}</h2>
           <p class="text-neutral-muted text-xs sm:text-sm mt-3 leading-relaxed">
@@ -775,13 +751,6 @@ onUnmounted(() => {
       :class="['py-14 bg-white', editOutline('videos')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        <span
-          v-if="showOverlays"
-          class="inline-block mb-3 px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-        >
-          ✎ Блок: APEKS в работе (Видео)
-        </span>
-
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 pb-3 border-b border-neutral-border">
           <div>
             <h2 class="text-2xl font-bold text-neutral-dark">{{ homepage.videosSection.title }}</h2>
@@ -845,13 +814,6 @@ onUnmounted(() => {
       :class="['py-12 bg-white scroll-mt-20 sm:scroll-mt-24', editOutline('downloads')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        <span
-          v-if="showOverlays"
-          class="inline-block mb-3 px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-        >
-          ✎ Блок: Центр загрузок
-        </span>
-
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-3 border-b border-neutral-border">
           <div>
             <h2 class="text-2xl font-bold text-neutral-dark">{{ homepage.downloadsSection.title }}</h2>
@@ -904,13 +866,6 @@ onUnmounted(() => {
       :class="['py-14 bg-white scroll-mt-20 sm:scroll-mt-24', editOutline('news')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        <span
-          v-if="showOverlays"
-          class="inline-block mb-3 px-2.5 py-0.5 rounded bg-brand/10 text-brand text-[11px] font-bold"
-        >
-          ✎ Блок: Новости компании
-        </span>
-
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 pb-3 border-b border-neutral-border">
           <div>
             <h2 class="text-2xl font-bold text-neutral-dark">{{ homepage.newsSection.title }}</h2>
@@ -993,13 +948,6 @@ onUnmounted(() => {
       :class="['bg-[#070A0F] text-slate-300 py-16 text-xs', editOutline('contacts')]"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
-        <span
-          v-if="showOverlays"
-          class="inline-block mb-3 px-2.5 py-0.5 rounded bg-brand text-white text-[11px] font-bold"
-        >
-          ✎ Блок: Консультация и контакты
-        </span>
-
         <div class="rounded-2xl bg-[#070A0F] border border-[#1E293B] p-6 sm:p-10 lg:p-12 relative overflow-hidden shadow-xl">
           <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             <div class="lg:col-span-5 space-y-4">

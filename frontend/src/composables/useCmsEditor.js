@@ -6,12 +6,14 @@ import {
   rollbackAdminCms,
   saveAdminCms,
   uploadAdminFile,
+  verifyAdminToken,
 } from '../lib/medusa.js';
 
 const TOKEN_KEY = 'apeks_medusa_admin_token';
 const ACTIVE_KEY = 'apeks_editor_active';
 
-const adminToken = ref(typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TOKEN_KEY) || '' : '');
+const adminToken = ref('');
+const isAuthChecking = ref(false);
 const isEditMode = ref(false);
 const isPreviewMode = ref(false);
 const activePageKey = ref('homepage');
@@ -29,6 +31,7 @@ export function createCmsDocument(key, cloneDefaultFn, mergeFn) {
   const publishedMeta = ref(null);
   const history = ref([]);
   const isLoading = ref(false);
+  const isLoaded = ref(false);
   const isSaving = ref(false);
   let loadedPublic = false;
 
@@ -53,16 +56,17 @@ export function createCmsDocument(key, cloneDefaultFn, mergeFn) {
     isLoading.value = true;
     try {
       const snapshot = await fetchStoreCms(key);
-      if (snapshot?.data && (!isEditMode.value || !isDirty.value)) {
+      if (snapshot?.data && (!adminToken.value || !isDirty.value)) {
         applySnapshot(snapshot);
-      } else if (!snapshot?.data) {
+      } else if (!snapshot?.data && !adminToken.value) {
         publishedMeta.value = null;
       }
       loadedPublic = true;
     } catch (err) {
-      console.warn(`CMS ${key}:`, err.message);
+      console.warn(`CMS ${key}:`, err?.message || err);
     } finally {
       isLoading.value = false;
+      isLoaded.value = true;
     }
   }
 
@@ -70,55 +74,62 @@ export function createCmsDocument(key, cloneDefaultFn, mergeFn) {
     if (!adminToken.value) return;
     try {
       const res = await fetchAdminCms(adminToken.value, key);
-      history.value = res.history || [];
+      history.value = Array.isArray(res.history) ? res.history : [];
       if (res.current?.data && !isDirty.value) {
         applySnapshot(res.current);
       } else if (res.current) {
         publishedMeta.value = { version: res.current.version, saved_at: res.current.saved_at };
       }
+      isLoaded.value = true;
     } catch (err) {
       if (err.status === 401 || err.status === 403) {
-        adminToken.value = '';
-        sessionStorage.removeItem(TOKEN_KEY);
-        activeTarget.value = null;
+        clearStoredSession();
         editorError.value = 'Сессия администратора истекла, войдите снова';
       } else {
-        editorError.value = err.message;
+        editorError.value = err.message || 'Не удалось загрузить данные CMS';
       }
     }
   }
 
-  async function publish() {
-    if (!adminToken.value) return;
+  async function publish(silent = false) {
+    if (!adminToken.value) return false;
     isSaving.value = true;
     editorError.value = '';
     try {
       const res = await saveAdminCms(adminToken.value, key, data.value);
-      history.value = res.history || [];
+      history.value = Array.isArray(res.history) ? res.history : [];
       applySnapshot(res.current);
-      setNotice(`Опубликована версия v${res.current.version}`);
+      if (!silent) {
+        setNotice(`Опубликована версия v${res.current.version}`);
+      }
+      return true;
     } catch (err) {
       if (err.status === 401 || err.status === 403) {
-        adminToken.value = '';
-        sessionStorage.removeItem(TOKEN_KEY);
+        clearStoredSession();
       }
       editorError.value = err.message || 'Не удалось сохранить изменения';
+      return false;
     } finally {
       isSaving.value = false;
     }
   }
 
   async function rollback(version) {
-    if (!adminToken.value) return;
+    if (!adminToken.value) return false;
     isSaving.value = true;
     editorError.value = '';
     try {
-      const res = await rollbackAdminCms(adminToken.value, key, version);
-      history.value = res.history || [];
+      const res = await rollbackAdminCms(adminToken.value, key, Number(version));
+      history.value = Array.isArray(res.history) ? res.history : [];
       applySnapshot(res.current);
-      setNotice(`Восстановлена версия v${version} (текущая v${res.current.version})`);
+      setNotice(`Восстановлена версия v${version} (новая v${res.current.version})`);
+      return true;
     } catch (err) {
-      editorError.value = err.message || 'Не удалось откатить версию';
+      if (err.status === 401 || err.status === 403) {
+        clearStoredSession();
+      }
+      editorError.value = err.message || 'Не удалось восстановить версию';
+      return false;
     } finally {
       isSaving.value = false;
     }
@@ -131,7 +142,7 @@ export function createCmsDocument(key, cloneDefaultFn, mergeFn) {
 
   function resetToDefaults() {
     data.value = cloneDefaultFn();
-    setNotice('Загружены стандартные настройки. Нажмите «Опубликовать», чтобы применить.');
+    setNotice('Загружены стандартные значения. Нажмите «Опубликовать», чтобы сохранить.');
   }
 
   const doc = {
@@ -141,6 +152,7 @@ export function createCmsDocument(key, cloneDefaultFn, mergeFn) {
     history,
     isDirty,
     isLoading,
+    isLoaded,
     isSaving,
     loadPublic,
     loadAdmin,
@@ -151,6 +163,14 @@ export function createCmsDocument(key, cloneDefaultFn, mergeFn) {
   };
   registry.set(key, doc);
   return doc;
+}
+
+function clearStoredSession() {
+  adminToken.value = '';
+  activeTarget.value = null;
+  if (typeof sessionStorage !== 'undefined') {
+    sessionStorage.removeItem(TOKEN_KEY);
+  }
 }
 
 function setNotice(msg) {
@@ -166,19 +186,55 @@ export function useCmsEditor() {
   const isAuthenticated = computed(() => Boolean(adminToken.value));
   const showOverlays = computed(() => isEditMode.value && isAuthenticated.value && !isPreviewMode.value);
 
+  async function validateStoredSession() {
+    if (typeof sessionStorage === 'undefined') return false;
+    const stored = sessionStorage.getItem(TOKEN_KEY) || '';
+    if (!stored) {
+      adminToken.value = '';
+      return false;
+    }
+    if (adminToken.value === stored) return true;
+    isAuthChecking.value = true;
+    try {
+      await verifyAdminToken(stored);
+      adminToken.value = stored;
+      await loadAllAdminStates();
+      return true;
+    } catch {
+      sessionStorage.removeItem(TOKEN_KEY);
+      adminToken.value = '';
+      activeTarget.value = null;
+      return false;
+    } finally {
+      isAuthChecking.value = false;
+    }
+  }
+
   function detectEditParam() {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('edit') === '1' || params.get('edit') === 'true') {
+    const hasEditQuery = params.get('edit') === '1' || params.get('edit') === 'true';
+    const hasStoredActive = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(ACTIVE_KEY) === '1';
+
+    if (hasEditQuery) {
       sessionStorage.setItem(ACTIVE_KEY, '1');
       isEditMode.value = true;
+      validateStoredSession();
       return true;
     }
-    if (sessionStorage.getItem(ACTIVE_KEY) === '1' && adminToken.value) {
+    if (hasStoredActive && typeof sessionStorage !== 'undefined' && sessionStorage.getItem(TOKEN_KEY)) {
       isEditMode.value = true;
+      validateStoredSession();
       return true;
+    }
+    if (hasStoredActive) {
+      sessionStorage.removeItem(ACTIVE_KEY);
     }
     return false;
+  }
+
+  async function loadAllPublicCms() {
+    await Promise.all([...registry.values()].map((doc) => doc.loadPublic()));
   }
 
   async function loadAllAdminStates() {
@@ -190,24 +246,26 @@ export function useCmsEditor() {
     editorError.value = '';
     const token = await adminLogin(email, password);
     adminToken.value = token;
-    sessionStorage.setItem(TOKEN_KEY, token);
-    sessionStorage.setItem(ACTIVE_KEY, '1');
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(TOKEN_KEY, token);
+      sessionStorage.setItem(ACTIVE_KEY, '1');
+    }
     isEditMode.value = true;
     await loadAllAdminStates();
-    setNotice('Вход выполнен. Нажмите на любой блок страницы для редактирования.');
+    setNotice('Вход выполнен');
   }
 
   function logoutEditor() {
-    adminToken.value = '';
-    sessionStorage.removeItem(TOKEN_KEY);
-    activeTarget.value = null;
+    clearStoredSession();
   }
 
   function exitEditMode() {
     isEditMode.value = false;
     isPreviewMode.value = false;
     activeTarget.value = null;
-    sessionStorage.removeItem(ACTIVE_KEY);
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(ACTIVE_KEY);
+    }
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       if (url.searchParams.has('edit')) {
@@ -222,15 +280,23 @@ export function useCmsEditor() {
     return uploadAdminFile(adminToken.value, file);
   }
 
-  function selectTarget(section, index = null, pageKey = activePageKey.value) {
+  function selectTarget(section, index = null, pageKey = activePageKey.value, blockIndex = null) {
     if (!isEditMode.value || isPreviewMode.value || !isAuthenticated.value) return;
-    activeTarget.value = { pageKey, section, index };
+    activeTarget.value = { pageKey, section, index, blockIndex };
+  }
+
+  function openPanel(panelSection) {
+    if (!isEditMode.value || !isAuthenticated.value) return;
+    isPreviewMode.value = false;
+    activeTarget.value = { pageKey: '__global', section: panelSection, index: 0, blockIndex: null };
   }
 
   function setPageKey(key) {
     if (activePageKey.value !== key) {
       activePageKey.value = key;
-      activeTarget.value = null;
+      if (activeTarget.value && activeTarget.value.pageKey !== '__global') {
+        activeTarget.value = null;
+      }
     }
   }
 
@@ -238,8 +304,28 @@ export function useCmsEditor() {
     return registry.get(key) || null;
   }
 
+  function getAllDocuments() {
+    return [...registry.values()];
+  }
+
+  async function publishAllDirty() {
+    if (!adminToken.value) return false;
+    const dirtyDocs = [...registry.values()].filter((d) => d.isDirty.value);
+    if (!dirtyDocs.length) return true;
+    const results = await Promise.all(dirtyDocs.map((d) => d.publish(true)));
+    if (results.every(Boolean)) {
+      const msg = dirtyDocs.length === 1
+        ? `Опубликована версия v${dirtyDocs[0].publishedMeta.value?.version || 1}`
+        : `Опубликованы изменения (${dirtyDocs.length} разд.)`;
+      setNotice(msg);
+      return true;
+    }
+    return false;
+  }
+
   return {
     adminToken,
+    isAuthChecking,
     isEditMode,
     isPreviewMode,
     isAuthenticated,
@@ -249,14 +335,19 @@ export function useCmsEditor() {
     editorError,
     editorNotice,
     detectEditParam,
+    validateStoredSession,
+    loadAllPublicCms,
     loadAllAdminStates,
     loginEditor,
     logoutEditor,
     exitEditMode,
     uploadMedia,
     selectTarget,
+    openPanel,
     setPageKey,
     setNotice,
     getDocument,
+    getAllDocuments,
+    publishAllDirty,
   };
 }

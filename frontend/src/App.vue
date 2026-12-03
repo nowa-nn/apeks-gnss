@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppHeader from './components/layout/AppHeader.vue';
 import AppFooter from './components/layout/AppFooter.vue';
@@ -8,12 +8,77 @@ import HomepageEditor from './components/editor/HomepageEditor.vue';
 import { useCart } from './composables/useCart.js';
 import { useHomepage } from './composables/useHomepage.js';
 import { useNews } from './composables/useNews.js';
-import { syncCatalog } from './lib/medusa.js';
+import { useNavigation } from './composables/useNavigation.js';
+import { usePages } from './composables/usePages.js';
+import { useInstructions } from './composables/useInstructions.js';
+import { useServicesCms } from './composables/useServicesCms.js';
+import { useVideosCms } from './composables/useVideosCms.js';
+import { catalogState, syncCatalog } from './lib/medusa.js';
+import { isExternalHref } from './utils/sanitize.js';
 
 const route = useRoute();
 const router = useRouter();
-const { detectEditParam, loadPublicHomepage, loadAllAdminStates, setPageKey, isEditMode } = useHomepage();
-const { loadPublicNews } = useNews();
+const {
+  detectEditParam,
+  loadAllPublicCms,
+  loadAllAdminStates,
+  setPageKey,
+  isEditMode,
+  isAuthenticated,
+  isPreviewMode,
+  activeTarget,
+} = useHomepage();
+useNews();
+const { navigationItems, resolveNavHref } = useNavigation();
+usePages();
+useInstructions();
+useServicesCms();
+useVideosCms();
+
+const openMobileSubIds = ref({});
+const showInspectorPush = computed(
+  () => isEditMode.value && isAuthenticated.value && Boolean(activeTarget.value) && !isPreviewMode.value
+);
+
+const mobileCatalogLinks = computed(() =>
+  (catalogState.categories || []).map((c) => ({
+    id: c.id || c.handle,
+    name: c.name,
+    to: `/catalog?category=${encodeURIComponent(c.legacyId || c.handle || c.name)}`,
+  }))
+);
+
+function toggleMobileSubmenu(id) {
+  openMobileSubIds.value[id] = !openMobileSubIds.value[id];
+}
+
+function handleMobileNavClick(event, entry) {
+  const href = resolveNavHref(entry);
+  toggleMobileMenu();
+  if (!href || href === '#') {
+    event.preventDefault();
+    return;
+  }
+  if (href === '#contacts') {
+    event.preventDefault();
+    scrollToContacts('');
+    return;
+  }
+  if (href === '/#about' || href === '#about') {
+    scrollToAbout(event);
+    return;
+  }
+  if (href.startsWith('tel:') || href.startsWith('mailto:')) {
+    return;
+  }
+  if (isExternalHref(href)) {
+    event.preventDefault();
+    window.open(href, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  event.preventDefault();
+  router.push(href);
+}
 
 const {
   cartItems,
@@ -110,18 +175,28 @@ function filterStoreProducts(query) {
 }
 
 function syncEditorPageKey() {
-  const isNews = route.name === 'News' || route.name === 'NewsDetail';
-  setPageKey(isNews ? 'news' : 'homepage');
+  if (route.name === 'News' || route.name === 'NewsDetail') {
+    setPageKey('news');
+  } else if (route.name === 'Instructions') {
+    setPageKey('instructions');
+  } else if (route.name === 'Services') {
+    setPageKey('services');
+  } else if (route.name === 'Videos') {
+    setPageKey('videos');
+  } else if (route.name === 'PageTemplate' || route.name === 'CustomPage' || route.name === 'CustomPagePrefixed') {
+    setPageKey('pages');
+  } else {
+    setPageKey('homepage');
+  }
 }
 
-watch(() => route.name, syncEditorPageKey);
+watch(() => [route.name, route.params?.slug, route.params?.customSlug], syncEditorPageKey);
 
 onMounted(() => {
   detectEditParam();
   syncEditorPageKey();
-  loadPublicHomepage();
-  loadPublicNews();
-  if (isEditMode.value) {
+  loadAllPublicCms();
+  if (isEditMode.value && isAuthenticated.value) {
     loadAllAdminStates();
   }
   syncCatalog().catch((error) => console.warn('Medusa catalog:', error.message));
@@ -143,7 +218,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-col min-h-screen">
+  <div
+    :class="[
+      'flex flex-col min-h-screen transition-[padding] duration-150',
+      isEditMode && isAuthenticated ? 'pt-14' : '',
+      showInspectorPush ? 'lg:pr-[440px]' : ''
+    ]"
+  >
     <!-- Identical Global Header across all pages -->
     <AppHeader />
 
@@ -192,23 +273,60 @@ onMounted(() => {
               </button>
 
               <div id="mobileCatalogDropdown" class="hidden pl-8 pr-4 py-1.5 space-y-0.5 bg-[#F8FAFC] border-y border-neutral-border/60">
-                <router-link to="/catalog?category=gnss" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition">ГНСС-приёмники</router-link>
-                <router-link to="/catalog?category=controllers" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition">Полевые контроллеры и планшеты</router-link>
-                <router-link to="/catalog?category=total-stations" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition">Электронные тахеометры</router-link>
-                <router-link to="/catalog?category=levels" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition">Нивелиры и уровни</router-link>
-                <router-link to="/catalog?category=radio" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition">Радиомодемы и периферия</router-link>
-                <router-link to="/catalog?category=accessories" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition">Аксессуары</router-link>
-                <router-link to="/catalog?category=software" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition">Программное обеспечение</router-link>
-                <router-link to="/catalog" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-bold text-brand hover:text-brand-dark transition">Весь каталог оборудования &rarr;</router-link></div>
+                <router-link
+                  v-for="cat in mobileCatalogLinks"
+                  :key="cat.id"
+                  :to="cat.to"
+                  @click="toggleMobileMenu"
+                  class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition"
+                >
+                  {{ cat.name }}
+                </router-link>
+                <router-link to="/catalog" @click="toggleMobileMenu" class="block py-2 text-xs sm:text-sm font-bold text-brand hover:text-brand-dark transition">Весь каталог оборудования &rarr;</router-link>
+              </div>
             </div>
 
-            <router-link to="/" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Акции</router-link>
-            <router-link to="/services" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Услуги и сервис</router-link>
-            <router-link to="/instructions" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Инструкции и ПО</router-link>
-            <router-link to="/news" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Новости</router-link>
-            <router-link to="/partners" @click="toggleMobileMenu" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Партнерам</router-link>
-            <a href="/#about" @click="toggleMobileMenu(); scrollToAbout($event)" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">О компании</a>
-            <a href="#contacts" @click="toggleMobileMenu(); scrollToContacts('')" class="block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition">Контакты</a>
+            <div v-for="item in navigationItems" :key="item.id">
+              <div class="flex items-center justify-between">
+                <a
+                  :href="resolveNavHref(item)"
+                  @click="handleMobileNavClick($event, item)"
+                  class="flex-1 block px-4 py-2.5 text-sm font-semibold text-neutral-dark hover:text-brand transition"
+                >
+                  {{ item.label }}
+                </a>
+                <button
+                  v-if="item.children && item.children.length > 0"
+                  type="button"
+                  @click="toggleMobileSubmenu(item.id)"
+                  class="px-3 py-2.5 text-[#016C8A] cursor-pointer"
+                  aria-label="Показать подпункты"
+                >
+                  <svg
+                    :class="['w-4 h-4 transition-transform', openMobileSubIds[item.id] ? 'rotate-180' : '']"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+              </div>
+              <div
+                v-if="item.children && item.children.length > 0 && openMobileSubIds[item.id]"
+                class="pl-7 pr-4 py-1 space-y-0.5 bg-[#F8FAFC] border-y border-neutral-border/60"
+              >
+                <a
+                  v-for="sub in item.children"
+                  :key="sub.id"
+                  :href="resolveNavHref(sub)"
+                  @click="handleMobileNavClick($event, sub)"
+                  class="block py-2 text-xs sm:text-sm font-medium text-neutral-dark hover:text-brand transition"
+                >
+                  {{ sub.label }}
+                </a>
+              </div>
+            </div>
           </div>
         </div>
 

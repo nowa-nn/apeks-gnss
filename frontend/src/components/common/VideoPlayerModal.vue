@@ -1,5 +1,6 @@
 <script setup>
-import { onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted } from 'vue';
+import { sanitizeEmbedVideoUrl } from '../../utils/sanitize.js';
 
 const props = defineProps({
   video: {
@@ -9,6 +10,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['close']);
+const safeEmbedUrl = computed(() => sanitizeEmbedVideoUrl(props.video?.videoUrl));
 
 function handleKeydown(e) {
   if (e.key === 'Escape' && props.video) {
@@ -50,12 +52,16 @@ onUnmounted(() => {
         </div>
         <div class="relative w-full aspect-video bg-black">
           <iframe
-            :src="video.videoUrl"
+            v-if="safeEmbedUrl"
+            :src="safeEmbedUrl"
             class="w-full h-full border-0"
             allow="clipboard-write; autoplay; fullscreen"
             allowfullscreen
             :title="video.title"
           ></iframe>
+          <div v-else class="w-full h-full flex items-center justify-center text-xs text-slate-300 px-6 text-center">
+            Видеофайл пока не прикреплён или ссылка недоступна.
+          </div>
         </div>
       </div>
     </div>

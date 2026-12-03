@@ -1,10 +1,22 @@
 <script setup>
-import { ref, onMounted } from 'vue';
-import { services } from '../data/services.js';
+import { computed, ref, onMounted } from 'vue';
+import { useServicesCms } from '../composables/useServicesCms.js';
 import { useFormValidation } from '../composables/useFormValidation.js';
 import { submitLead } from '../lib/medusa.js';
 
+const {
+  servicesData,
+  showOverlays,
+  activeTarget,
+  selectTarget,
+  addServiceCard,
+  loadPublicServices,
+} = useServicesCms();
+
+const servicesList = computed(() => servicesData.value.items || []);
+
 onMounted(() => {
+  loadPublicServices();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
@@ -31,7 +43,13 @@ const formData = ref({
   agree: false
 });
 
-function openServiceModal(service) {
+function openServiceModal(service, idx = null) {
+  if (showOverlays.value) {
+    if (typeof idx === 'number') {
+      selectTarget('servicesCard', idx, 'services');
+    }
+    return;
+  }
   activeService.value = service;
   isSubmitted.value = false;
   isSubmitting.value = false;
@@ -149,21 +167,39 @@ async function submitServiceRequest() {
       <div class="max-w-7xl mx-auto px-4 sm:px-8">
         
         <!-- Header -->
-        <div class="mb-8 pb-4 border-b border-neutral-border">
-          <h1 class="text-2xl sm:text-3xl font-extrabold text-[#0B2530] tracking-tight">
-            Услуги и сервисная поддержка APEKS
-          </h1>
-          <p class="text-xs sm:text-sm text-neutral-muted mt-2 max-w-3xl leading-relaxed">
-            Полный комплекс технического и финансового сопровождения геодезического оборудования: тестирование на объектах, авторизованный сервис, обмен по программе Trade-In и расчет лизинга.
-          </p>
+        <div class="mb-8 pb-4 border-b border-neutral-border flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-[#0B2530] tracking-tight">
+              Услуги и сервисная поддержка APEKS
+            </h1>
+            <p class="text-xs sm:text-sm text-neutral-muted mt-2 max-w-3xl leading-relaxed">
+              Полный комплекс технического и финансового сопровождения геодезического оборудования: тестирование на объектах, авторизованный сервис, обмен по программе Trade-In и расчет лизинга.
+            </p>
+          </div>
+          <button
+            v-if="showOverlays"
+            type="button"
+            @click="addServiceCard"
+            class="inline-flex items-center px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer shrink-0"
+          >
+            + Добавить услугу
+          </button>
         </div>
 
         <!-- Services Cards Grid -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
           <div 
-            v-for="service in services" 
-            :key="service.id"
-            class="p-6 sm:p-7 rounded-xl border border-neutral-border bg-white flex flex-col justify-between hover:border-brand transition shadow-xs"
+            v-for="(service, idx) in servicesList" 
+            :key="service.id || idx"
+            @click="showOverlays && selectTarget('servicesCard', idx, 'services')"
+            :class="[
+              'p-6 sm:p-7 rounded-xl border border-neutral-border bg-white flex flex-col justify-between hover:border-brand transition shadow-xs',
+              showOverlays
+                ? activeTarget?.section === 'servicesCard' && activeTarget?.index === idx
+                  ? 'outline outline-2 outline-[#016C8A] cursor-pointer'
+                  : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#016C8A]/60 cursor-pointer'
+                : ''
+            ]"
           >
             <div>
               <div class="flex items-start justify-between gap-4 mb-3">
@@ -184,10 +220,10 @@ async function submitServiceRequest() {
             <!-- Card Action Button -->
             <button 
               type="button"
-              @click="openServiceModal(service)"
+              @click.stop="openServiceModal(service, idx)"
               class="w-full sm:w-auto self-start px-5 py-2.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs sm:text-sm font-semibold transition cursor-pointer shadow-xs inline-flex items-center justify-center gap-2"
             >
-              <span>Отправить заявку</span>
+              <span>{{ service.actionText || 'Отправить заявку' }}</span>
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
               </svg>
@@ -214,7 +250,7 @@ async function submitServiceRequest() {
             </a>
             <button 
               type="button"
-              @click="openServiceModal(services[0])"
+              @click="openServiceModal(servicesList[0], 0)"
               class="px-5 py-2.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs sm:text-sm font-semibold transition cursor-pointer shadow-xs"
             >
               Оставить заявку

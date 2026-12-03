@@ -81,7 +81,20 @@ export function mergeNewsWithDefaults(remoteData) {
     title: typeof remoteData.title === 'string' ? remoteData.title : base.title,
     subtitle: typeof remoteData.subtitle === 'string' ? remoteData.subtitle : base.subtitle,
     items: Array.isArray(remoteData.items)
-      ? JSON.parse(JSON.stringify(remoteData.items))
+      ? remoteData.items.filter(Boolean).map((item, idx) => ({
+          id: String(item.id || `news-${Date.now()}-${idx}`),
+          slug: String(item.slug || `novost-${idx + 1}`),
+          date: String(item.date || ''),
+          category: String(item.category || 'Новости'),
+          title: String(item.title || 'Новость'),
+          summary: String(item.summary || ''),
+          content: String(item.content || ''),
+          image: String(item.image || 'assets/news_gnss_battle_2026.jpg'),
+          buttonText: String(item.buttonText || 'Подробнее'),
+          linkUrl: String(item.linkUrl || ''),
+          linkPageId: String(item.linkPageId || ''),
+          published: item.published !== false,
+        }))
       : base.items,
   };
 }

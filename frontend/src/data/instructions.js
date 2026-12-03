@@ -36,3 +36,32 @@ export const instructions = [
     fileName: 'APEKS_Antenna_ANTEX_Calibrations.zip'
   }
 ];
+
+export const DEFAULT_INSTRUCTIONS = {
+  items: instructions,
+};
+
+export function cloneDefaultInstructions() {
+  return JSON.parse(JSON.stringify(DEFAULT_INSTRUCTIONS));
+}
+
+export function mergeInstructionsWithDefaults(remoteData) {
+  const base = cloneDefaultInstructions();
+  if (!remoteData || typeof remoteData !== 'object' || !Array.isArray(remoteData.items)) {
+    return base;
+  }
+  return {
+    items: remoteData.items.filter(Boolean).map((item, idx) => ({
+      id: String(item.id || `inst-${Date.now()}-${idx}`),
+      title: String(item.title || 'Документ'),
+      category: String(item.category || 'Документация'),
+      description: String(item.description || ''),
+      fileType: String(item.fileType || 'PDF'),
+      fileSize: String(item.fileSize || ''),
+      version: String(item.version || ''),
+      date: String(item.date || ''),
+      downloadUrl: String(item.downloadUrl || ''),
+      fileName: String(item.fileName || 'document.pdf'),
+    })),
+  };
+}

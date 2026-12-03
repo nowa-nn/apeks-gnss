@@ -1,12 +1,32 @@
 <script setup>
-import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useCart } from '../../composables/useCart.js';
+import { useNavigation } from '../../composables/useNavigation.js';
+import { catalogState } from '../../lib/medusa.js';
+import { isExternalHref } from '../../utils/sanitize.js';
 import CallbackModal from '../common/CallbackModal.vue';
 
 const router = useRouter();
 const route = useRoute();
 const { totalCount, toggleCart } = useCart();
+const {
+  navigationItems,
+  resolveNavHref,
+  isEditMode,
+  isAuthenticated,
+  showOverlays,
+  activeTarget,
+  openPanel,
+} = useNavigation();
+
+const catalogLinks = computed(() =>
+  (catalogState.categories || []).map((c) => ({
+    id: c.id || c.handle,
+    name: c.name,
+    to: `/catalog?category=${encodeURIComponent(c.legacyId || c.handle || c.name)}`,
+  }))
+);
 
 const isCallbackModalOpen = ref(false);
 
@@ -18,6 +38,42 @@ const isCatalogOpen = ref(false);
 const catalogContainerRef = ref(null);
 const isPhoneDropdownOpen = ref(false);
 const phoneDropdownRef = ref(null);
+const hoveredNavId = ref(null);
+
+function handleNavLinkClick(event, entry) {
+  if (showOverlays.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    openPanel('__navigation');
+    return;
+  }
+  const href = resolveNavHref(entry);
+  hoveredNavId.value = null;
+
+  if (!href || href === '#') {
+    event.preventDefault();
+    return;
+  }
+  if (href === '#contacts') {
+    event.preventDefault();
+    scrollToContacts('');
+    return;
+  }
+  if (href === '/#about' || href === '#about') {
+    scrollToAbout(event);
+    return;
+  }
+  if (href.startsWith('tel:') || href.startsWith('mailto:')) {
+    return;
+  }
+  if (isExternalHref(href)) {
+    event.preventDefault();
+    window.open(href, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  event.preventDefault();
+  router.push(href);
+}
 
 function toggleCatalog(event) {
   if (event) {
@@ -62,6 +118,7 @@ onUnmounted(() => {
 watch(() => route.fullPath, () => {
   isCatalogOpen.value = false;
   isPhoneDropdownOpen.value = false;
+  hoveredNavId.value = null;
 });
 
 function toggleDropdown(id) {
@@ -109,7 +166,7 @@ function handleSearch(e) {
 </script>
 
 <template>
-  <header class="sticky top-0 z-40 bg-white shadow-[0_4px_16px_rgba(0,0,0,0.06)]">
+  <header :class="['sticky z-40 bg-white shadow-[0_4px_16px_rgba(0,0,0,0.06)]', isEditMode && isAuthenticated ? 'top-14' : 'top-0']">
     <!-- Top Layer: Clean white with company info, search & contacts -->
     <div class="bg-white border-b border-neutral-border">
       <div class="max-w-7xl mx-auto px-4 sm:px-8 py-2.5 flex items-center justify-between gap-6">
@@ -271,27 +328,77 @@ function handleSearch(e) {
               isCatalogOpen ? 'block' : 'hidden'
             ]"
           >
-            <router-link to="/catalog?category=gnss" @click="closeCatalog" class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors">ГНСС-приёмники</router-link>
-            <router-link to="/catalog?category=controllers" @click="closeCatalog" class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors">Полевые контроллеры и планшеты</router-link>
-            <router-link to="/catalog?category=total-stations" @click="closeCatalog" class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors">Электронные тахеометры</router-link>
-            <router-link to="/catalog?category=levels" @click="closeCatalog" class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors">Нивелиры и уровни</router-link>
-            <router-link to="/catalog?category=radio" @click="closeCatalog" class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors">Радиосвязь</router-link>
-            <router-link to="/catalog?category=accessories" @click="closeCatalog" class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors">Аксессуары</router-link>
-            <router-link to="/catalog?category=software" @click="closeCatalog" class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors">Программное обеспечение</router-link>
+            <router-link
+              v-for="cat in catalogLinks"
+              :key="cat.id"
+              :to="cat.to"
+              @click="closeCatalog"
+              class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors"
+            >
+              {{ cat.name }}
+            </router-link>
             <div class="border-t border-neutral-border my-1"></div>
             <router-link to="/catalog" @click="closeCatalog" class="block px-4 py-2 text-xs font-bold text-brand hover:bg-brand-light transition-colors">Весь каталог оборудования &rarr;</router-link>
           </div>
         </div>
 
-        <!-- Right: Menu links -->
-        <div class="flex items-center gap-6 sm:gap-8 text-xs sm:text-[13px] font-semibold text-neutral-dark overflow-x-auto no-scrollbar py-1">
-          <router-link to="/" class="hover:text-brand transition whitespace-nowrap">Акции</router-link>
-          <router-link to="/services" class="hover:text-brand transition whitespace-nowrap">Услуги</router-link>
-          <router-link to="/instructions" class="hover:text-brand transition whitespace-nowrap">Инструкции</router-link>
-          <router-link to="/news" class="hover:text-brand transition whitespace-nowrap">Новости</router-link>
-          <router-link to="/partners" class="hover:text-brand transition whitespace-nowrap">Партнерам</router-link>
-          <a href="/#about" @click="scrollToAbout" class="hover:text-brand transition whitespace-nowrap">О компании</a>
-          <a href="#contacts" @click="scrollToContacts('')" class="hover:text-brand transition whitespace-nowrap">Контакты</a>
+        <!-- Right: Dynamic Menu Links with Hover Dropdowns -->
+        <div
+          @click="showOverlays && openPanel('__navigation')"
+          :class="[
+            'flex items-center gap-5 lg:gap-7 text-xs sm:text-[13px] font-semibold text-neutral-dark py-1 rounded',
+            showOverlays
+              ? activeTarget?.section === '__navigation'
+                ? 'outline outline-2 outline-[#016C8A] outline-offset-4 cursor-pointer'
+                : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#016C8A]/60 outline-offset-4 cursor-pointer'
+              : ''
+          ]"
+        >
+          <div
+            v-for="item in navigationItems"
+            :key="item.id"
+            class="relative flex items-center"
+            @mouseenter="item.children?.length ? (hoveredNavId = item.id) : null"
+            @mouseleave="hoveredNavId === item.id ? (hoveredNavId = null) : null"
+          >
+            <a
+              :href="resolveNavHref(item)"
+              @click="handleNavLinkClick($event, item)"
+              class="inline-flex items-center gap-1 hover:text-brand transition whitespace-nowrap py-1"
+            >
+              <span>{{ item.label }}</span>
+              <svg
+                v-if="item.children && item.children.length > 0"
+                :class="[
+                  'w-3.5 h-3.5 text-[#016C8A] shrink-0 transition-transform duration-150',
+                  hoveredNavId === item.id ? 'rotate-180' : ''
+                ]"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" d="M19 9l-7 7-7-7" />
+              </svg>
+            </a>
+
+            <div
+              v-if="item.children && item.children.length > 0 && hoveredNavId === item.id"
+              class="absolute right-0 lg:left-0 top-full pt-2 z-50"
+            >
+              <div class="min-w-[220px] bg-white rounded-md shadow-xl border border-neutral-border py-1.5">
+                <a
+                  v-for="sub in item.children"
+                  :key="sub.id"
+                  :href="resolveNavHref(sub)"
+                  @click="handleNavLinkClick($event, sub)"
+                  class="block px-4 py-2 text-xs sm:text-[13px] font-medium text-neutral-dark hover:bg-brand-light hover:text-brand transition-colors whitespace-nowrap"
+                >
+                  {{ sub.label }}
+                </a>
+              </div>
+            </div>
+          </div>
         </div>
 
       </div>
