@@ -575,16 +575,32 @@ export async function updateApeksProduct(container: MedusaContainer, id: string,
     optionTitle
   )
 
-  // Step 1: Ensure product option "Комплектация" contains all target values BEFORE updating variants
+  // Step 1: Ensure product option "Комплектация" exists and contains all target values BEFORE updating variants
   if (primaryOption) {
-    const existingValues = (primaryOption.values || []).map((v: any) => String(v.value))
-    const unionValues = [...new Set([...existingValues, ...optionTitles])]
-    await updateProductOptionsWorkflow(container).run({
-      input: {
-        selector: { id: primaryOption.id },
-        update: { title: optionTitle, values: unionValues },
-      },
-    })
+    if (primaryOption.title !== optionTitle) {
+      await updateProductOptionsWorkflow(container).run({
+        input: {
+          selector: { id: primaryOption.id },
+          update: { title: optionTitle },
+        },
+      })
+    }
+    const existingValueObjs = Array.isArray(primaryOption.values) ? primaryOption.values : []
+    const existingValueNames = existingValueObjs.map((v: any) => String(v.value))
+    const missingValues = optionTitles.filter((t) => !existingValueNames.includes(t))
+    if (missingValues.length > 0) {
+      await createAndLinkProductOptionsToProductWorkflow(container).run({
+        input: {
+          product_id: id,
+          update: [
+            {
+              product_option_id: primaryOption.id,
+              add: missingValues.map((value) => ({ value })),
+            },
+          ],
+        },
+      })
+    }
   } else {
     await createAndLinkProductOptionsToProductWorkflow(container).run({
       input: {
@@ -669,12 +685,17 @@ export async function updateApeksProduct(container: MedusaContainer, id: string,
   // Step 2: Best-effort cleanup of unused option values if old variants were removed
   if (primaryOption) {
     try {
-      await updateProductOptionsWorkflow(container).run({
-        input: {
-          selector: { id: primaryOption.id },
-          update: { values: optionTitles },
-        },
-      })
+      const obsoleteIds = (primaryOption.values || [])
+        .filter((v: any) => !optionTitles.includes(String(v.value)))
+        .map((v: any) => String(v.id))
+      if (obsoleteIds.length > 0) {
+        await createAndLinkProductOptionsToProductWorkflow(container).run({
+          input: {
+            product_id: id,
+            update: [{ product_option_id: primaryOption.id, remove: obsoleteIds }],
+          },
+        })
+      }
     } catch {
       // Ignore if historical line items still hold an option value reference
     }

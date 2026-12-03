@@ -28,7 +28,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     res.setHeader("Cache-Control", "no-store")
     res.json({ products })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Ошибка загрузки товаров"
+    const message = (error as any)?.message || (error instanceof Error ? error.message : "Ошибка загрузки товаров")
     res.status(400).json({ message })
   }
 }
@@ -39,7 +39,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     const product = await createApeksProduct(req.scope, body)
     res.json({ product })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Ошибка создания товара"
+    const message = (error as any)?.message || (error instanceof Error ? error.message : "Ошибка создания товара")
     res.status(400).json({ message })
   }
 }
