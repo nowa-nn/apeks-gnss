@@ -10,6 +10,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       return
     }
     const state = await rollbackCmsState(req.scope, req.params.key, version)
+    res.setHeader("Cache-Control", "no-store")
     res.json(state)
   } catch (error) {
     const message = error instanceof Error ? error.message : "Ошибка отката версии"

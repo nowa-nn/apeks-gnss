@@ -4,7 +4,7 @@ import { getCmsState } from "../../../../lib/cms-storage"
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   try {
     const key = req.params.key
-    const state = await getCmsState(req.scope, key)
+    const state = await getCmsState(req.scope, key, { publicOnly: true })
     res.setHeader("Cache-Control", "no-store")
     res.json({ key: state.key, content: state.current })
   } catch (error) {

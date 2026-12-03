@@ -17,6 +17,11 @@ type AdminCmsResponse = {
 
 const CMS_PAGES = [
   { key: "homepage", title: "Главная страница", path: "/?edit=1" },
+  { key: "navigation", title: "Меню хедера", path: "/?edit=1" },
+  { key: "pages", title: "Созданные страницы", path: "/page-template?edit=1" },
+  { key: "services", title: "Услуги и сервис", path: "/services?edit=1" },
+  { key: "instructions", title: "Инструкции и ПО", path: "/instructions?edit=1" },
+  { key: "videos", title: "Видео", path: "/videos?edit=1" },
   { key: "news", title: "Новости компании", path: "/news?edit=1" },
 ]
 
