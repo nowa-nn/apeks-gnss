@@ -111,13 +111,18 @@ export function useCart() {
     }
 
     const qtyToAdd = Math.max(1, Number(item.qty) || 1);
-    const existing = cartItems.value.find(i => i.id === item.id || i.title === item.title);
+    const existing = cartItems.value.find(i =>
+      (item.variantId && i.variantId === item.variantId) || i.id === item.id || i.title === item.title
+    );
 
     if (existing) {
       existing.qty = (Number(existing.qty) || 1) + qtyToAdd;
+      if (item.price) existing.price = Number(item.price);
+      if (item.variantId) existing.variantId = item.variantId;
     } else {
       cartItems.value.push({
         id: item.id || Date.now().toString(),
+        variantId: item.variantId || null,
         title: item.title,
         price: Number(item.price) || 0,
         img: item.img || 'assets/client_title_apeks_ap10.png',

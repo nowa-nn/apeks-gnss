@@ -2,15 +2,19 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { products, getProductBySlug } from '../data/products.js';
+import { catalogState } from '../lib/medusa.js';
+import { calcDiscountPercent } from '../data/filterDefaults.js';
 import { resolveAsset } from '../utils/assets.js';
 
 const route = useRoute();
 const router = useRouter();
 
-// Find current product from route param
-const product = computed(() => {
-  return getProductBySlug(route.params.slug) || products[0];
-});
+// Find current product from route param without prematurely falling back before Medusa sync
+const matchedProduct = computed(() => getProductBySlug(route.params.slug));
+const isWaitingCatalog = computed(() => !matchedProduct.value && !catalogState.loaded);
+const isMissingProduct = computed(() => !matchedProduct.value && catalogState.loaded);
+
+const product = computed(() => matchedProduct.value || products[0]);
 
 const categorySlugMap = {
   'ГНСС-приёмники': 'gnss',
@@ -25,13 +29,20 @@ const categorySlugMap = {
 };
 
 const categorySlug = computed(() => {
-  if (!product.value || !product.value.category) return '';
-  return categorySlugMap[product.value.category] || '';
+  if (!product.value) return '';
+  if (Array.isArray(product.value.categoryHandles) && product.value.categoryHandles.length > 0) {
+    return product.value.categoryHandles[0];
+  }
+  if (!product.value.category) return '';
+  return categorySlugMap[product.value.category] || product.value.category;
 });
 
-// Related products from the series
+// Related products from the same category first, fallback to others
 const relatedProducts = computed(() => {
-  return products.filter(p => p.slug !== product.value.slug);
+  const others = products.filter(p => p.slug !== product.value.slug);
+  const sameCat = others.filter(p => p.category && p.category === product.value.category);
+  const diffCat = others.filter(p => !p.category || p.category !== product.value.category);
+  return [...sameCat, ...diffCat];
 });
 
 // Active image in gallery
@@ -43,8 +54,36 @@ const quantity = ref(1);
 // Kit options selection
 const includeSoftware = ref(false);
 const includeController = ref(false);
+const selectedVariantId = ref(null);
+
+const isVariantsMode = computed(() => {
+  if (product.value.kitMode === 'variants') return true;
+  if (product.value.kitMode === 'addons') return false;
+  return Boolean(
+    Array.isArray(product.value.kitVariants) &&
+    product.value.kitVariants.length > 0 &&
+    !product.value.kitOptions?.software &&
+    !product.value.kitOptions?.controller
+  );
+});
+
+const visibleKitVariants = computed(() => {
+  const list = product.value.kitVariants || [];
+  if (list.length > 1) return list;
+  if (list.length === 1 && list[0].title && list[0].title !== 'Базовая') return list;
+  return [];
+});
+
+const activeKitVariant = computed(() => {
+  const list = product.value.kitVariants || [];
+  if (!list.length) return null;
+  return list.find(v => v.id === selectedVariantId.value) || list[0];
+});
 
 const totalPrice = computed(() => {
+  if (isVariantsMode.value && activeKitVariant.value) {
+    return activeKitVariant.value.price ?? product.value.price ?? 0;
+  }
   if (includeSoftware.value && includeController.value && typeof product.value.kitOptions?.fullPrice === 'number') {
     return product.value.kitOptions.fullPrice;
   }
@@ -58,9 +97,41 @@ const totalPrice = computed(() => {
   return total;
 });
 
+const totalOldPrice = computed(() => {
+  const cur = totalPrice.value || 0;
+  if (isVariantsMode.value && activeKitVariant.value) {
+    const varOld = Number(activeKitVariant.value.oldPrice) || 0;
+    if (varOld > cur) return varOld;
+    if (activeKitVariant.value.id === product.value.baseVariantId && Number(product.value.oldPrice) > cur) {
+      return Number(product.value.oldPrice);
+    }
+    const pct = Number(product.value.discountPercent) || 0;
+    if (pct > 0 && pct < 100 && cur > 0) {
+      return Math.round(cur / (1 - pct / 100));
+    }
+    return 0;
+  }
+  const baseOld = Number(product.value.oldPrice) || 0;
+  const baseCur = Number(product.value.price) || 0;
+  if (baseOld > baseCur && baseCur > 0) {
+    if (!includeSoftware.value && !includeController.value) return baseOld;
+    const addonsDelta = Math.max(0, cur - baseCur);
+    return baseOld + addonsDelta;
+  }
+  return 0;
+});
+
+const activeDiscountPercent = computed(() => {
+  return calcDiscountPercent(totalPrice.value, totalOldPrice.value, product.value.discountPercent);
+});
+
 const isFullKit = computed(() => {
   return includeSoftware.value && includeController.value;
 });
+
+function itemDiscountPercent(item) {
+  return calcDiscountPercent(item?.price, item?.oldPrice, item?.discountPercent);
+}
 
 function decrementQty() {
   if (quantity.value > 1) {
@@ -232,6 +303,26 @@ function formatRub(num) {
 // Add to cart with current quantity and selected kit options
 function handleAddToCart() {
   if (window.addToCart) {
+    if (isVariantsMode.value && activeKitVariant.value) {
+      const variant = activeKitVariant.value;
+      const isBaseOnly = !variant.title || variant.title === 'Базовая';
+      const configuredTitle = isBaseOnly
+        ? product.value.title
+        : `${product.value.title} [${variant.title}]`;
+      window.addToCart({
+        id: `${product.value.slug}:${variant.id}`,
+        variantId: variant.id,
+        title: configuredTitle,
+        price: totalPrice.value,
+        img: product.value.mainImage,
+        subtitle: product.value.subtitle,
+        slug: product.value.slug,
+        configuration: variant.sku || variant.id || 'base',
+        qty: quantity.value
+      });
+      return;
+    }
+
     let configuredTitle = product.value.title;
     const optionsList = [];
     if (includeSoftware.value && product.value.kitOptions?.software) {
@@ -240,8 +331,9 @@ function handleAddToCart() {
     if (includeController.value && product.value.kitOptions?.controller) {
       optionsList.push(product.value.kitOptions.controller.name);
     }
-    if (isFullKit.value) {
-      optionsList.push('веха 2.2 м в подарок');
+    const bonusText = product.value.kit?.bonusPoleText || product.value.kitOptions?.bonusPole;
+    if (isFullKit.value && product.value.kit?.hasBonusPole && bonusText) {
+      optionsList.push(bonusText);
     }
     if (optionsList.length > 0) {
       configuredTitle += ` [${optionsList.join(', ')}]`;
@@ -249,8 +341,16 @@ function handleAddToCart() {
 
     const configuration = includeSoftware.value && includeController.value
       ? 'full' : includeSoftware.value ? 'software' : includeController.value ? 'controller' : 'base';
+    const resolvedVariantId = configuration === 'full'
+      ? product.value.kitOptions?.fullVariantId
+      : configuration === 'software'
+        ? product.value.kitOptions?.software?.variantId
+        : configuration === 'controller'
+          ? product.value.kitOptions?.controller?.variantId
+          : product.value.baseVariantId;
     window.addToCart({
       id: `${product.value.slug}:${configuration}`,
+      variantId: resolvedVariantId || null,
       title: configuredTitle,
       price: totalPrice.value,
       img: product.value.mainImage,
@@ -268,30 +368,57 @@ function goToProduct(slug) {
 
 // Reset view on route change
 watch(
-  () => product.value,
-  (newProd) => {
-    if (newProd) {
-      activeImage.value = newProd.mainImage;
+  () => [matchedProduct.value, catalogState.loaded, route.params.slug],
+  ([found, loaded]) => {
+    if (found) {
+      activeImage.value = found.mainImage;
       quantity.value = 1;
       includeSoftware.value = false;
       includeController.value = false;
-      if (newProd.slug && route.params.slug !== newProd.slug) {
+      selectedVariantId.value = found.kitVariants?.[0]?.id || null;
+      if (found.slug && route.params.slug !== found.slug) {
         router.replace({
-          path: `/product/${newProd.slug}`,
+          path: `/product/${found.slug}`,
           query: route.query,
           hash: route.hash,
         });
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (loaded) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   },
   { immediate: true }
+);
+
+watch(
+  () => matchedProduct.value?.mainImage,
+  (newMain) => {
+    if (newMain && !activeImage.value) {
+      activeImage.value = newMain;
+    } else if (newMain && matchedProduct.value && !galleryImages.value.includes(activeImage.value)) {
+      activeImage.value = newMain;
+    }
+  }
 );
 </script>
 
 <template>
   <div class="bg-white min-h-screen">
-    
+
+    <div v-if="isWaitingCatalog" class="max-w-7xl mx-auto px-4 sm:px-8 py-24 text-center text-sm text-neutral-muted">
+      Загрузка информации о товаре...
+    </div>
+
+    <div v-else-if="isMissingProduct" class="max-w-3xl mx-auto px-4 sm:px-8 py-24 text-center space-y-4">
+      <h1 class="text-2xl font-bold text-neutral-dark">Товар не найден</h1>
+      <p class="text-sm text-neutral-muted">Возможно, он был снят с публикации или ссылка устарела.</p>
+      <router-link to="/catalog" class="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand hover:bg-[#01556D] text-white text-xs font-semibold transition">
+        Перейти в каталог
+      </router-link>
+    </div>
+
+    <template v-else>
     <!-- Breadcrumbs -->
     <div class="max-w-7xl mx-auto px-4 sm:px-8 pt-8 sm:pt-10 pb-3 bg-white">
       <nav class="flex items-center gap-2 text-xs text-neutral-muted flex-wrap">
@@ -330,6 +457,13 @@ watch(
             <!-- Main Image Viewport with Vignette -->
             <div class="relative w-full product-img-box rounded-xl border border-neutral-border p-6 sm:p-10 flex items-center justify-center min-h-[380px] sm:min-h-[460px] lg:min-h-[500px] group">
               
+              <span
+                v-if="activeDiscountPercent > 0"
+                class="absolute top-4 left-4 z-10 px-2.5 py-1 rounded-md bg-[#E11D48] text-white text-xs font-bold shadow-xs"
+              >
+                -{{ activeDiscountPercent }}%
+              </span>
+
               <!-- Fullscreen Button in Top-Right: Opens in-page lightbox gallery -->
               <button 
                 type="button"
@@ -414,12 +548,21 @@ watch(
               </p>
             </div>
 
-            <!-- Price (Размер меньше H1, без кругов, без старых цен, без НДС-строки) -->
-            <div class="flex items-baseline gap-2">
+            <!-- Price & Discount Badge -->
+            <div class="flex items-baseline flex-wrap gap-x-3 gap-y-1">
               <span class="text-xl sm:text-2xl font-bold text-neutral-dark">
                 {{ formatRub(totalPrice) }}
               </span>
-              <span v-if="includeSoftware || includeController" class="text-xs text-neutral-muted">
+              <span v-if="totalOldPrice > totalPrice" class="text-sm sm:text-base text-neutral-muted line-through">
+                {{ formatRub(totalOldPrice) }}
+              </span>
+              <span
+                v-if="activeDiscountPercent > 0"
+                class="px-2 py-0.5 rounded-md bg-[#E11D48] text-white text-xs font-bold leading-tight self-center"
+              >
+                -{{ activeDiscountPercent }}%
+              </span>
+              <span v-if="!isVariantsMode && (includeSoftware || includeController)" class="text-xs text-neutral-muted">
                 (базовая: {{ formatRub(product.price) }})
               </span>
             </div>
@@ -429,8 +572,44 @@ watch(
               <p>{{ product.shortDesc }}</p>
             </div>
 
-            <!-- Выбор опций комплекта (миниатюрный, без дублирования) -->
-            <div v-if="product.kitOptions && (product.kitOptions.software || product.kitOptions.controller)" class="space-y-2 pt-1 pb-1">
+            <!-- Выбор комплектации (свободный список вариантов или чекбоксы опций) -->
+            <div v-if="isVariantsMode && visibleKitVariants.length > 0" class="space-y-2 pt-1 pb-1">
+              <div class="text-xs font-semibold text-neutral-dark">
+                Комплектация:
+              </div>
+              <div class="space-y-1.5">
+                <label
+                  v-for="variant in visibleKitVariants"
+                  :key="variant.id"
+                  @click="selectedVariantId = variant.id"
+                  :class="[
+                    'flex items-center justify-between px-3 py-2 rounded-lg border text-xs cursor-pointer transition',
+                    activeKitVariant?.id === variant.id
+                      ? 'border-brand bg-brand/5 text-neutral-dark font-medium'
+                      : 'border-neutral-border hover:border-neutral-muted bg-white text-neutral-dark'
+                  ]"
+                >
+                  <span class="flex items-center gap-2 min-w-0">
+                    <input
+                      type="radio"
+                      name="productKitVariant"
+                      :value="variant.id"
+                      v-model="selectedVariantId"
+                      class="w-3.5 h-3.5 text-brand focus:ring-0 accent-[#016C8A] cursor-pointer shrink-0"
+                    />
+                    <span class="truncate">{{ variant.title }}</span>
+                  </span>
+                  <span class="shrink-0 pl-2 flex items-baseline gap-2">
+                    <span v-if="variant.oldPrice && variant.oldPrice > variant.price" class="text-[11px] text-neutral-muted line-through">
+                      {{ formatRub(variant.oldPrice) }}
+                    </span>
+                    <span class="text-neutral-dark font-semibold">{{ formatRub(variant.price) }}</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div v-else-if="product.kitOptions && (product.kitOptions.software || product.kitOptions.controller)" class="space-y-2 pt-1 pb-1">
               <div class="text-xs font-semibold text-neutral-dark">
                 Комплектация:
               </div>
@@ -475,19 +654,19 @@ watch(
                 </label>
               </div>
 
-              <!-- Бонусная карбоновая веха при покупке полного комплекта в одну строку на десктопе (12px) -->
-              <div class="text-[12px] pt-0.5 leading-snug">
-                <span v-if="product.kit?.hasBonusPole && isFullKit" class="text-brand font-medium inline-flex items-center gap-1.5 lg:whitespace-nowrap">
+              <!-- Бонусный подарок при покупке полного комплекта -->
+              <div v-if="product.kit?.hasBonusPole || product.kitOptions?.bonusPole" class="text-[12px] pt-0.5 leading-snug">
+                <span v-if="isFullKit" class="text-brand font-medium inline-flex items-center gap-1.5 lg:whitespace-nowrap">
                   <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm-8 4h16v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9zm-1-4h18a1 1 0 011 1v3H2V9a1 1 0 011-1z"/>
                   </svg>
-                  <span>✓ В комплекте: карбоновая веха 2.2 м в подарок</span>
+                  <span>✓ В комплекте: {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'карбоновая веха 2.2 м в подарок' }}</span>
                 </span>
                 <span v-else class="text-neutral-muted inline-flex items-center gap-1.5 lg:whitespace-nowrap">
                   <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm-8 4h16v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9zm-1-4h18a1 1 0 011 1v3H2V9a1 1 0 011-1z"/>
                   </svg>
-                  <span>В комплекте (ПО + контроллер): карбоновая веха 2.2 м в подарок</span>
+                  <span>В комплекте (ПО + контроллер): {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'карбоновая веха 2.2 м в подарок' }}</span>
                 </span>
               </div>
             </div>
@@ -705,7 +884,13 @@ watch(
             @click="goToProduct(rel.slug)"
           >
             <div>
-              <div class="h-44 flex items-center justify-center p-3 product-img-box rounded-md mb-4">
+              <div class="h-44 flex items-center justify-center p-3 product-img-box rounded-md mb-4 relative overflow-hidden">
+                <span
+                  v-if="itemDiscountPercent(rel) > 0"
+                  class="absolute top-2.5 left-2.5 z-10 px-2 py-0.5 rounded-md bg-[#E11D48] text-white text-[11px] font-bold leading-tight shadow-xs"
+                >
+                  -{{ itemDiscountPercent(rel) }}%
+                </span>
                 <img 
                   :src="resolveAsset(rel.mainImage)" 
                   :alt="rel.title" 
@@ -722,8 +907,11 @@ watch(
             </div>
 
             <div class="pt-4 mt-4 border-t border-neutral-border">
-              <div class="mb-3">
+              <div class="mb-3 flex items-baseline flex-wrap gap-x-2">
                 <span class="text-base font-bold text-neutral-dark">{{ formatRub(rel.price) }}</span>
+                <span v-if="rel.oldPrice && rel.oldPrice > rel.price" class="text-xs text-neutral-muted line-through">
+                  {{ formatRub(rel.oldPrice) }}
+                </span>
               </div>
               <button 
                 type="button"
@@ -896,5 +1084,6 @@ watch(
         </div>
       </div>
     </Teleport>
+    </template>
   </div>
 </template>

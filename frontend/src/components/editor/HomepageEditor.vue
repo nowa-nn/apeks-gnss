@@ -466,7 +466,7 @@ function setSelectedIndex(idx) {
                       @click="activeDoc.reset(); showHistory = false"
                       class="w-full py-1.5 rounded bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-semibold cursor-pointer"
                     >
-                      Сбросить к исходному шаблону
+                      Сбросить настройки по умолчанию
                     </button>
                   </div>
                 </div>

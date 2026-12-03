@@ -1,8 +1,24 @@
+import { reactive } from 'vue';
 import { products } from '../data/products.js';
+import {
+  DEFAULT_CATEGORIES,
+  LEGACY_CATEGORY_ALIASES,
+  calcDiscountPercent,
+  cloneDefaultFilters,
+  mergeCatalogFilters,
+  normalizeTextToken,
+} from '../data/filterDefaults.js';
 import { getMedusaBaseUrl, normalizeMediaUrl } from '../utils/assets.js';
 
 const apiUrl = getMedusaBaseUrl();
 const publishableKey = import.meta.env.VITE_MEDUSA_PUBLISHABLE_KEY;
+
+export const catalogState = reactive({
+  loaded: false,
+  error: '',
+  categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+  filters: cloneDefaultFilters(),
+});
 
 async function request(path, options = {}) {
   if (!publishableKey) throw new Error('Ключ витрины Medusa не настроен');
@@ -42,15 +58,36 @@ async function adminRequest(path, token, options = {}) {
 
 let storeDataPromise;
 
+async function safeOptionalRequest(path) {
+  try {
+    return await request(path);
+  } catch {
+    return null;
+  }
+}
+
 async function getStoreData() {
   if (!storeDataPromise) {
     storeDataPromise = (async () => {
-      const { regions } = await request('/store/regions');
+      const [{ regions }, catRes, filterRes] = await Promise.all([
+        request('/store/regions'),
+        safeOptionalRequest('/store/product-categories?limit=100'),
+        safeOptionalRequest('/store/cms/catalog_filters'),
+      ]);
       const region = regions.find((item) => item.currency_code === 'rub');
       if (!region) throw new Error('Регион России в Medusa не найден');
-      const query = new URLSearchParams({ region_id: region.id, limit: '100' });
+      const query = new URLSearchParams({
+        region_id: region.id,
+        limit: '100',
+        fields: '*categories,*images,*tags,*type,+metadata',
+      });
       const { products: medusaProducts } = await request(`/store/products?${query}`);
-      return { region, medusaProducts };
+      return {
+        region,
+        medusaProducts,
+        medusaCategories: catRes?.product_categories || [],
+        remoteFilters: filterRes?.content?.data || filterRes?.content || null,
+      };
     })().catch((error) => {
       storeDataPromise = null;
       throw error;
@@ -60,36 +97,343 @@ async function getStoreData() {
 }
 
 function baseVariant(product) {
-  return product.variants?.find((variant) => variant.sku?.endsWith('-base'));
+  return product.variants?.find((variant) => variant.sku?.endsWith('-base')) || product.variants?.[0];
 }
 
 function variantPrice(variant) {
   return variant?.calculated_price?.calculated_amount;
 }
 
+function inferLegacyId(cat) {
+  const nameNorm = normalizeTextToken(cat.name);
+  const handleNorm = normalizeTextToken(cat.handle);
+  for (const [legacyId, targetName] of Object.entries(LEGACY_CATEGORY_ALIASES)) {
+    const targetNorm = normalizeTextToken(targetName);
+    if (nameNorm === targetNorm || handleNorm === targetNorm || handleNorm === legacyId) {
+      return legacyId;
+    }
+  }
+  return handleNorm || cat.id;
+}
+
+function applyRemoteToItem(item, remote, isNewProduct) {
+  const meta = remote.metadata && typeof remote.metadata === 'object' ? remote.metadata : {};
+  const variants = Array.isArray(remote.variants) ? remote.variants : [];
+  const base = baseVariant(remote);
+  const amount = variantPrice(base);
+
+  item.medusaId = remote.id;
+  item.handle = remote.handle;
+  if (remote.title) item.title = remote.title;
+  if (typeof remote.subtitle === 'string' && (isNewProduct || meta.subtitle_configured || remote.subtitle)) {
+    item.subtitle = remote.subtitle;
+  }
+  if (typeof remote.description === 'string' && (isNewProduct || remote.description)) {
+    item.description = remote.description;
+  }
+  if (typeof meta.short_desc === 'string' && (isNewProduct || meta.short_desc.trim())) {
+    item.shortDesc = meta.short_desc;
+  }
+  if (typeof meta.article === 'string' && meta.article.trim()) {
+    item.article = meta.article.trim();
+  }
+  if (typeof meta.manufacturer === 'string' && meta.manufacturer.trim()) {
+    item.manufacturer = meta.manufacturer.trim();
+  } else if (isNewProduct && !item.manufacturer) {
+    item.manufacturer = 'APEKS';
+  }
+  if (typeof meta.in_stock === 'boolean') {
+    item.inStock = meta.in_stock;
+  }
+  if (typeof meta.stock_note === 'string' && meta.stock_note.trim()) {
+    item.stockNote = meta.stock_note;
+  }
+  if (typeof meta.badge === 'string') {
+    item.badge = meta.badge;
+  }
+
+  // Categories
+  if (Array.isArray(remote.categories) && remote.categories.length > 0) {
+    item.category = remote.categories[0].name;
+    item.categoryIds = remote.categories.map((c) => c.id);
+    item.categoryHandles = remote.categories.map((c) => c.handle).filter(Boolean);
+  } else if (isNewProduct) {
+    item.category = '';
+    item.categoryIds = [];
+    item.categoryHandles = [];
+  }
+
+  // Images & thumbnail
+  const uploadedGallery = (remote.images || [])
+    .map((img) => normalizeMediaUrl(img?.url))
+    .filter(Boolean);
+  const remoteThumb = remote.thumbnail ? normalizeMediaUrl(remote.thumbnail) : '';
+  const hasCustomThumb = remoteThumb && (
+    isNewProduct ||
+    remoteThumb.includes('/static/') ||
+    remoteThumb.includes('apeksgnss.ru/assets/')
+  );
+  if (hasCustomThumb) {
+    item.mainImage = remoteThumb;
+  } else if (isNewProduct && uploadedGallery.length > 0) {
+    item.mainImage = uploadedGallery[0];
+  } else if (isNewProduct && !item.mainImage) {
+    item.mainImage = 'assets/client_title_apeks_ap10.png';
+  }
+  if (uploadedGallery.length > 0) {
+    item.gallery = uploadedGallery;
+  } else if (hasCustomThumb && (!Array.isArray(item.gallery) || item.gallery.length === 0 || isNewProduct || meta.gallery_configured)) {
+    item.gallery = [item.mainImage];
+  } else if (isNewProduct) {
+    item.gallery = [item.mainImage];
+  }
+
+  // Base price & discount
+  if (typeof amount === 'number') {
+    item.price = amount;
+  }
+  const metaOldPrice = meta.old_price !== undefined && meta.old_price !== null ? Number(meta.old_price) : null;
+  const metaDiscountPercent = meta.discount_percent !== undefined && meta.discount_percent !== null ? Number(meta.discount_percent) : 0;
+  if (metaOldPrice && metaOldPrice > (item.price || 0)) {
+    item.oldPrice = metaOldPrice;
+    item.discountPercent = calcDiscountPercent(item.price, metaOldPrice, metaDiscountPercent);
+  } else if (metaDiscountPercent > 0 && metaDiscountPercent < 100 && (item.price || 0) > 0) {
+    item.oldPrice = Math.round(item.price / (1 - metaDiscountPercent / 100));
+    item.discountPercent = Math.round(metaDiscountPercent);
+  } else if ('old_price' in meta || 'discount_percent' in meta) {
+    item.oldPrice = null;
+    item.discountPercent = 0;
+  }
+
+  // Kits & Variants
+  const kitCfg = meta.kit_config && typeof meta.kit_config === 'object' ? meta.kit_config : null;
+  const variantOldPrices = meta.variant_old_prices && typeof meta.variant_old_prices === 'object' ? meta.variant_old_prices : {};
+  item.baseVariantId = base?.id || null;
+  item.medusaVariants = variants.map((v) => ({
+    id: v.id,
+    sku: v.sku || '',
+    title: v.title || 'Базовая',
+    price: typeof variantPrice(v) === 'number' ? variantPrice(v) : (item.price || 0),
+    oldPrice: variantOldPrices[v.id] ?? variantOldPrices[v.sku] ?? null,
+  }));
+
+  const isLegacyStdSku = (sku) =>
+    Boolean(sku && (sku.endsWith('-base') || sku.endsWith('-software') || sku.endsWith('-controller') || sku.endsWith('-full')));
+
+  if (kitCfg?.mode === 'variants') {
+    item.kitMode = 'variants';
+    const orderMap = new Map();
+    if (Array.isArray(kitCfg.variants)) {
+      kitCfg.variants.forEach((kv, i) => {
+        if (kv.sku) orderMap.set(kv.sku, i);
+        if (kv.title) orderMap.set(`t:${kv.title}`, i);
+      });
+    }
+    item.kitVariants = [...item.medusaVariants].sort((a, b) => {
+      const ia = orderMap.get(a.sku) ?? orderMap.get(`t:${a.title}`) ?? 999;
+      const ib = orderMap.get(b.sku) ?? orderMap.get(`t:${b.title}`) ?? 999;
+      return ia - ib;
+    });
+    item.kitOptions = null;
+    item.kit = {
+      ...(item.kit || {}),
+      hasBonusPole: false,
+    };
+  } else if (kitCfg?.mode === 'addons') {
+    item.kitMode = 'addons';
+    item.kitVariants = [];
+    const basePrice = typeof amount === 'number' ? amount : (item.price || 0);
+    const softwareVar = variants.find((v) => v.sku?.endsWith('-software'));
+    const controllerVar = variants.find((v) => v.sku?.endsWith('-controller'));
+    const fullVar = variants.find((v) => v.sku?.endsWith('-full'));
+
+    const swPrice = softwareVar && typeof variantPrice(softwareVar) === 'number'
+      ? Math.max(0, variantPrice(softwareVar) - basePrice)
+      : (typeof kitCfg.software?.price === 'number' ? kitCfg.software.price : null);
+    const ctrlPrice = controllerVar && typeof variantPrice(controllerVar) === 'number'
+      ? Math.max(0, variantPrice(controllerVar) - basePrice)
+      : (typeof kitCfg.controller?.price === 'number' ? kitCfg.controller.price : null);
+    const hasBonusPole = Boolean(kitCfg.hasBonusPole);
+    const bonusText = kitCfg.bonusPoleText || 'карбоновая веха 2.2 м в подарок';
+
+    item.kitOptions = {
+      software: kitCfg.software?.name && softwareVar && swPrice !== null
+        ? { name: kitCfg.software.name, price: swPrice, variantId: softwareVar.id }
+        : null,
+      controller: kitCfg.controller?.name && controllerVar && ctrlPrice !== null
+        ? { name: kitCfg.controller.name, price: ctrlPrice, variantId: controllerVar.id }
+        : null,
+      fullPrice: fullVar && typeof variantPrice(fullVar) === 'number' ? variantPrice(fullVar) : undefined,
+      fullVariantId: fullVar?.id || null,
+      bonusPole: hasBonusPole ? bonusText : null,
+    };
+    item.kit = {
+      ...(item.kit || {}),
+      hasBonusPole,
+      bonusPoleText: bonusText,
+    };
+  } else {
+    // Legacy auto-sync for existing products without explicit metadata.kit_config
+    const hasOnlyLegacySkus = variants.length > 0 && variants.every((v) => isLegacyStdSku(v.sku));
+    if (variants.length > 1 && (!hasOnlyLegacySkus || (!item.kitOptions?.software && !item.kitOptions?.controller))) {
+      item.kitMode = 'variants';
+      item.kitVariants = item.medusaVariants;
+    } else if (item.kitOptions && (item.kitOptions.software || item.kitOptions.controller)) {
+      item.kitMode = 'addons';
+      item.kitVariants = [];
+      const software = variants.find((variant) => variant.sku?.endsWith('-software'));
+      const controller = variants.find((variant) => variant.sku?.endsWith('-controller'));
+      const full = variants.find((variant) => variant.sku?.endsWith('-full'));
+      if (typeof amount === 'number' && item.kitOptions.software) {
+        if (software && typeof variantPrice(software) === 'number') {
+          item.kitOptions.software.price = variantPrice(software) - amount;
+          item.kitOptions.software.variantId = software.id;
+        } else if (variants.length > 0 && !software) {
+          item.kitOptions.software = null;
+        }
+      }
+      if (typeof amount === 'number' && item.kitOptions.controller) {
+        if (controller && typeof variantPrice(controller) === 'number') {
+          item.kitOptions.controller.price = variantPrice(controller) - amount;
+          item.kitOptions.controller.variantId = controller.id;
+        } else if (variants.length > 0 && !controller) {
+          item.kitOptions.controller = null;
+        }
+      }
+      if (full && typeof variantPrice(full) === 'number') {
+        item.kitOptions.fullPrice = variantPrice(full);
+        item.kitOptions.fullVariantId = full.id;
+      }
+    } else {
+      item.kitMode = 'variants';
+      item.kitVariants = item.medusaVariants;
+    }
+  }
+
+  // Brochure
+  if (meta.hide_brochure === true || meta.brochure_url === '') {
+    item.brochureUrl = '';
+    item.brochureFileName = '';
+    item.brochureSize = '';
+  } else if (typeof meta.brochure_url === 'string' && meta.brochure_url.trim()) {
+    item.brochureUrl = normalizeMediaUrl(meta.brochure_url.trim());
+    item.brochureFileName = meta.brochure_file_name || item.brochureFileName || 'brochure.pdf';
+    item.brochureSize = meta.brochure_size || item.brochureSize || '';
+  }
+
+  // Technical Advantages ("Технические преимущества")
+  if (meta.show_promo_features === false) {
+    item.promoFeatures = [];
+  } else if (Array.isArray(meta.promo_features)) {
+    item.promoFeatures = meta.promo_features.filter((f) => f && (f.title || f.text));
+  } else if (isNewProduct) {
+    item.promoFeatures = [];
+  }
+
+  // Specs
+  if (Array.isArray(meta.specs)) {
+    item.specs = meta.specs;
+  } else if (isNewProduct) {
+    item.specs = [];
+  }
+
+  // Filters metadata
+  if (meta.filters_configured === true || Array.isArray(meta.filters)) {
+    item.filtersConfigured = meta.filters_configured === true;
+    item.filters = Array.isArray(meta.filters) ? meta.filters.map(String) : [];
+  } else if (isNewProduct) {
+    item.filtersConfigured = false;
+    item.filters = [];
+  }
+}
+
 export async function syncCatalog() {
-  const { medusaProducts } = await getStoreData();
-  for (const item of products) {
-    const remote = medusaProducts.find((product) => product.handle === item.slug.replaceAll('_', '-'));
-    if (!remote) continue;
-    const amount = variantPrice(baseVariant(remote));
-    if (typeof amount === 'number') item.price = amount;
-    const software = remote.variants?.find((variant) => variant.sku?.endsWith('-software'));
-    const controller = remote.variants?.find((variant) => variant.sku?.endsWith('-controller'));
-    if (typeof amount === 'number' && item.kitOptions?.software && typeof variantPrice(software) === 'number') {
-      item.kitOptions.software.price = variantPrice(software) - amount;
+  try {
+    const { medusaProducts, medusaCategories, remoteFilters } = await getStoreData();
+
+    if (Array.isArray(medusaCategories) && medusaCategories.length > 0) {
+      const sortedCats = [...medusaCategories]
+        .filter((c) => c.is_active !== false)
+        .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || String(a.name).localeCompare(String(b.name), 'ru'))
+        .map((c) => ({
+          id: c.id,
+          handle: c.handle || normalizeTextToken(c.name).replace(/\s+/g, '-'),
+          name: c.name,
+          legacyId: inferLegacyId(c),
+        }));
+      catalogState.categories = sortedCats;
     }
-    if (typeof amount === 'number' && item.kitOptions?.controller && typeof variantPrice(controller) === 'number') {
-      item.kitOptions.controller.price = variantPrice(controller) - amount;
+
+    catalogState.filters = mergeCatalogFilters(remoteFilters);
+
+    if (Array.isArray(medusaProducts) && medusaProducts.length > 0) {
+      const matchedHandles = new Set();
+      let nextSynthId = products.reduce((max, p) => Math.max(max, Number(p.id) || 0), 100) + 1;
+
+      for (const remote of medusaProducts) {
+        const remoteSlugMeta = remote.metadata?.apeks_slug;
+        const existing = products.find(
+          (item) =>
+            (remoteSlugMeta && item.slug === remoteSlugMeta) ||
+            item.slug.replaceAll('_', '-') === remote.handle ||
+            item.slug === remote.handle
+        );
+        if (existing) {
+          matchedHandles.add(existing.slug);
+          applyRemoteToItem(existing, remote, false);
+        } else {
+          const newSlug = remoteSlugMeta || remote.handle || remote.id;
+          const fresh = {
+            id: nextSynthId++,
+            slug: newSlug,
+            aliases: [remote.handle, remote.metadata?.article].filter(Boolean),
+            title: remote.title || 'Товар',
+            subtitle: remote.subtitle || '',
+            article: remote.metadata?.article || remote.variants?.[0]?.sku || '',
+            category: '',
+            manufacturer: 'APEKS',
+            price: 0,
+            oldPrice: null,
+            discountPercent: 0,
+            inStock: true,
+            stockNote: 'В наличии · Официальный представитель в России',
+            brochureUrl: '',
+            brochureFileName: '',
+            brochureSize: '',
+            mainImage: 'assets/client_title_apeks_ap10.png',
+            gallery: [],
+            badge: '',
+            shortDesc: '',
+            description: '',
+            kit: { hasBonusPole: false },
+            kitOptions: null,
+            kitVariants: [],
+            specs: [],
+            promoFeatures: [],
+            filters: [],
+            filtersConfigured: false,
+            isFromMedusaOnly: true,
+          };
+          applyRemoteToItem(fresh, remote, true);
+          products.push(fresh);
+          matchedHandles.add(fresh.slug);
+        }
+      }
+
+      // Remove items no longer published in Medusa when Medusa catalog was returned
+      for (let i = products.length - 1; i >= 0; i -= 1) {
+        if (!matchedHandles.has(products[i].slug)) {
+          products.splice(i, 1);
+        }
+      }
     }
-    const full = remote.variants?.find((variant) => variant.sku?.endsWith('-full'));
-    if (item.kitOptions && typeof variantPrice(full) === 'number') {
-      item.kitOptions.fullPrice = variantPrice(full);
-    }
-    if (remote.thumbnail && remote.thumbnail.includes('/static/')) {
-      item.mainImage = normalizeMediaUrl(remote.thumbnail);
-    }
-    if (remote.title) item.title = remote.title;
+
+    catalogState.loaded = true;
+    catalogState.error = '';
+  } catch (err) {
+    catalogState.loaded = true;
+    catalogState.error = err?.message || 'Ошибка синхронизации каталога';
+    throw err;
   }
 }
 
@@ -160,22 +504,37 @@ export async function uploadAdminFile(token, file) {
   return normalizeMediaUrl(uploaded.url);
 }
 
-const productsByTitleLength = [...products].sort(
+const productsByTitleLength = () => [...products].sort(
   (a, b) => (b.title?.length || 0) - (a.title?.length || 0)
 );
 
 function cartVariant(item, medusaProducts) {
   const local = products.find((product) => item.slug && product.slug === item.slug)
-    || productsByTitleLength.find((product) => item.title?.startsWith(product.title));
-  const remote = medusaProducts.find((product) => product.handle === local?.slug.replaceAll('_', '-'));
-  if (!remote) throw new Error(`Товар «${item.title}» не найден в Medusa`);
-  const configuration = item.configuration || (
-    item.title?.includes('[')
-      ? item.title.includes('ПО') && item.title.includes('Контроллер') ? 'full'
-        : item.title.includes('ПО') ? 'software' : 'controller'
-      : 'base'
+    || productsByTitleLength().find((product) => item.title?.startsWith(product.title));
+  const remote = medusaProducts.find(
+    (product) =>
+      (local?.medusaId && product.id === local.medusaId) ||
+      product.handle === local?.slug?.replaceAll('_', '-') ||
+      product.handle === item.slug?.replaceAll('_', '-') ||
+      product.handle === item.slug
   );
-  const variant = remote.variants?.find((entry) => entry.sku?.endsWith(`-${configuration}`));
+  if (!remote) throw new Error(`Товар «${item.title}» не найден в Medusa`);
+
+  let variant = null;
+  if (item.variantId) {
+    variant = remote.variants?.find((entry) => entry.id === item.variantId) || null;
+  }
+  if (!variant) {
+    const configuration = item.configuration || (
+      item.title?.includes('[')
+        ? item.title.includes('ПО') && item.title.includes('Контроллер') ? 'full'
+          : item.title.includes('ПО') ? 'software' : 'controller'
+        : 'base'
+    );
+    variant = remote.variants?.find(
+      (entry) => entry.sku?.endsWith(`-${configuration}`) || entry.sku === configuration || entry.id === configuration
+    );
+  }
   if (!variant) throw new Error(`Комплектация «${item.title}» недоступна`);
   const amount = variantPrice(variant);
   if (typeof amount === 'number' && amount !== Number(item.price)) {

@@ -4,6 +4,7 @@ import { useFormValidation } from '../composables/useFormValidation.js';
 import { useRoute, useRouter } from 'vue-router';
 import { resolveAsset } from '../utils/assets.js';
 import { getProductBySlug } from '../data/products.js';
+import { calcDiscountPercent } from '../data/filterDefaults.js';
 import { formatRub } from '../composables/useCart.js';
 import { useHomepage } from '../composables/useHomepage.js';
 import { useNews } from '../composables/useNews.js';
@@ -146,6 +147,19 @@ function resolveSlideLink(link) {
 function featuredPrice(item) {
   const prod = featuredProduct(item);
   return formatRub(typeof prod?.price === 'number' ? prod.price : 0);
+}
+
+function featuredOldPrice(item) {
+  const prod = featuredProduct(item);
+  if (typeof prod?.oldPrice === 'number' && prod.oldPrice > (prod?.price || 0)) {
+    return prod.oldPrice;
+  }
+  return 0;
+}
+
+function featuredDiscountPercent(item) {
+  const prod = featuredProduct(item);
+  return calcDiscountPercent(prod?.price, prod?.oldPrice, prod?.discountPercent);
 }
 
 function featuredImage(item) {
@@ -654,7 +668,19 @@ onUnmounted(() => {
             ]"
           >
             <div>
-              <div class="h-48 flex items-center justify-center p-3 product-img-box rounded-md mb-4">
+              <div class="h-48 flex items-center justify-center p-3 product-img-box rounded-md mb-4 relative overflow-hidden">
+                <span
+                  v-if="featuredDiscountPercent(item) > 0"
+                  class="absolute top-2.5 left-2.5 z-10 px-2 py-0.5 rounded-md bg-[#E11D48] text-white text-[11px] font-bold leading-tight shadow-xs"
+                >
+                  -{{ featuredDiscountPercent(item) }}%
+                </span>
+                <span
+                  v-else-if="featuredProduct(item).badge"
+                  class="absolute top-2.5 left-2.5 z-10 px-2 py-0.5 rounded-md bg-brand text-white text-[10px] font-semibold leading-tight shadow-xs"
+                >
+                  {{ featuredProduct(item).badge }}
+                </span>
                 <img :src="featuredImage(item)" :alt="featuredProduct(item).title" class="max-h-40 w-auto object-contain transition">
               </div>
               <div class="text-[11px] text-neutral-muted">Артикул: {{ featuredProduct(item).article }}</div>
@@ -667,8 +693,11 @@ onUnmounted(() => {
             </div>
 
             <div class="pt-4 mt-4 border-t border-neutral-border">
-              <div class="mb-3">
+              <div class="mb-3 flex items-baseline flex-wrap gap-x-2">
                 <span class="text-lg font-bold text-neutral-dark">{{ featuredPrice(item) }}</span>
+                <span v-if="featuredOldPrice(item) > 0" class="text-xs text-neutral-muted line-through">
+                  {{ formatRub(featuredOldPrice(item)) }}
+                </span>
               </div>
               <router-link
                 :to="`/product/${featuredSlug(item)}`"

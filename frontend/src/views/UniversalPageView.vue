@@ -37,11 +37,11 @@ function downloadFile(file) {
 
 // Default page data structure, mapped 1-to-1 to Directus collections / M2A blocks
 const defaultPage = {
-  title: 'Универсальный шаблон страницы APEKS',
-  subtitle: 'Модульный шаблон для публикации тематических статей, обзоров технологий, инструкций и корпоративных материалов через Directus CMS.',
+  title: 'Информационная страница APEKS',
+  subtitle: 'Раздел для публикации тематических статей, обзоров технологий, инструкций и корпоративных материалов.',
   breadcrumbs: [
     { label: 'Главная', path: '/' },
-    { label: 'Шаблон страницы', path: '' }
+    { label: 'Материалы', path: '' }
   ],
   // Standard Directus Block types: 'text' (WYSIWYG/HTML), 'image', 'video', 'downloads'
   blocks: [
@@ -94,7 +94,7 @@ const defaultPage = {
       id: 'block-5',
       type: 'downloads',
       heading: 'Материалы и файлы для скачивания',
-      description: 'Официальные методические указания, технические спецификации и шаблоны отчетов.',
+      description: 'Официальные методические указания, технические спецификации и формы отчетов.',
       files: [
         {
           id: 'file-1',

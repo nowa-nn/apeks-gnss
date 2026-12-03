@@ -131,7 +131,7 @@ export function createCmsDocument(key, cloneDefaultFn, mergeFn) {
 
   function resetToDefaults() {
     data.value = cloneDefaultFn();
-    setNotice('Загружен исходный шаблон. Нажмите «Опубликовать», чтобы применить.');
+    setNotice('Загружены стандартные настройки. Нажмите «Опубликовать», чтобы применить.');
   }
 
   const doc = {
