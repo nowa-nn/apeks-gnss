@@ -16,13 +16,48 @@ type AdminCmsResponse = {
 }
 
 const CMS_PAGES = [
-  { key: "homepage", title: "Главная страница", path: "/?edit=1" },
-  { key: "navigation", title: "Меню хедера", path: "/?edit=1" },
-  { key: "pages", title: "Созданные страницы", path: "/page-template?edit=1" },
-  { key: "services", title: "Услуги и сервис", path: "/services?edit=1" },
-  { key: "instructions", title: "Инструкции и ПО", path: "/instructions?edit=1" },
-  { key: "videos", title: "Видео", path: "/videos?edit=1" },
-  { key: "news", title: "Новости компании", path: "/news?edit=1" },
+  {
+    key: "homepage",
+    title: "Главная страница",
+    path: "/?edit=1",
+    hint: "Редактирование слайдера, категорий, услуг, видео, новостей и контактов на главной странице.",
+  },
+  {
+    key: "navigation",
+    title: "Меню хедера",
+    path: "/?edit=1&panel=navigation",
+    hint: "Редактирование пунктов верхнего меню сайта, выпадающих подпунктов и ссылок на страницы.",
+  },
+  {
+    key: "pages",
+    title: "Страницы сайта",
+    path: "/?edit=1&panel=pages",
+    hint: "Создание новых информационных страниц с заголовками, текстом, фото и файлами, а также управление существующими.",
+  },
+  {
+    key: "services",
+    title: "Услуги и сервис",
+    path: "/services?edit=1",
+    hint: "Добавление, изменение и удаление карточек на странице «Услуги».",
+  },
+  {
+    key: "instructions",
+    title: "Инструкции и ПО",
+    path: "/instructions?edit=1",
+    hint: "Управление карточками инструкций, прошивок и файлов (.apk, .pdf, .zip) на странице «Инструкции и ПО».",
+  },
+  {
+    key: "videos",
+    title: "Видео",
+    path: "/videos?edit=1",
+    hint: "Управление карточками видеообзоров на странице «Видео».",
+  },
+  {
+    key: "news",
+    title: "Новости компании",
+    path: "/news?edit=1",
+    hint: "Управление блогом и карточками новостей (включая привязку страниц к кнопкам карточек).",
+  },
 ]
 
 function formatDate(iso?: string) {
@@ -95,7 +130,7 @@ const SiteEditorPage = () => {
           <div>
             <Heading level="h1">Визуальный редактор сайта</Heading>
             <Text size="small" className="text-ui-fg-subtle mt-1">
-              Управляйте блоками главной страницы и разделом новостей прямо на живой витрине.
+              {activePage.hint}
             </Text>
           </div>
           {editorUrl ? (
@@ -104,7 +139,7 @@ const SiteEditorPage = () => {
               onClick={() => window.open(editorUrl, "_blank", "noopener,noreferrer")}
             >
               <ArrowUpRightOnBox />
-              Открыть: {activePage.title}
+              Открыть редактор: {activePage.title}
             </Button>
           ) : null}
         </div>

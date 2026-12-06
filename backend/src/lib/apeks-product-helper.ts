@@ -19,6 +19,12 @@ export interface SpecGroupInput {
   items: { name: string; val: string }[]
 }
 
+export interface KitAddonInput {
+  id: string
+  name: string
+  price: number
+}
+
 export interface KitVariantInput {
   id?: string
   sku?: string
@@ -30,6 +36,7 @@ export interface KitVariantInput {
 export interface KitConfigInput {
   mode: "addons" | "variants"
   basePrice?: number
+  addons?: KitAddonInput[]
   software?: { enabled: boolean; name: string; price: number } | null
   controller?: { enabled: boolean; name: string; price: number } | null
   fullPrice?: number | null
@@ -174,46 +181,83 @@ export function hydrateApeksProduct(remote: any) {
       : null)
 
   let kitConfig: KitConfigInput
+  const kitMasks = (meta.kit_masks && typeof meta.kit_masks === "object" ? meta.kit_masks : {}) as Record<string, number>
+  const swVar = variants.find((v: any) => String(v.sku || "").endsWith("-software"))
+  const ctrlVar = variants.find((v: any) => String(v.sku || "").endsWith("-controller"))
+  const fullVar = variants.find((v: any) => String(v.sku || "").endsWith("-full"))
+
+  const resolveAddonPriceFromVariants = (idx: number, addon: KitAddonInput, baseAmt: number): number => {
+    const bitMask = 1 << idx
+    const byMask = variants.find((v: any) => kitMasks[String(v.sku || "")] === bitMask)
+    if (byMask) return Math.max(0, getRubAmount(byMask) - baseAmt)
+    if (addon.id === "addon-software" && swVar) return Math.max(0, getRubAmount(swVar) - baseAmt)
+    if (addon.id === "addon-controller" && ctrlVar) return Math.max(0, getRubAmount(ctrlVar) - baseAmt)
+    return Math.max(0, Math.round(Number(addon.price) || 0))
+  }
+
   if (meta.kit_config && typeof meta.kit_config === "object") {
     const savedCfg = meta.kit_config as KitConfigInput
     if (savedCfg.mode === "addons") {
-      const swVar = variants.find((v: any) => String(v.sku || "").endsWith("-software"))
-      const ctrlVar = variants.find((v: any) => String(v.sku || "").endsWith("-controller"))
-      const fullVar = variants.find((v: any) => String(v.sku || "").endsWith("-full"))
+      let resolvedAddons: KitAddonInput[] = []
+      if (Array.isArray(savedCfg.addons)) {
+        resolvedAddons = savedCfg.addons
+          .filter((a) => a && a.name?.trim())
+          .map((a, idx) => ({
+            id: String(a.id || `addon-${idx + 1}`),
+            name: String(a.name).trim(),
+            price: resolveAddonPriceFromVariants(idx, a, basePrice),
+          }))
+      } else {
+        if (savedCfg.software?.enabled && savedCfg.software?.name) {
+          resolvedAddons.push({
+            id: "addon-software",
+            name: savedCfg.software.name,
+            price: swVar ? Math.max(0, getRubAmount(swVar) - basePrice) : (savedCfg.software.price ?? 20000),
+          })
+        }
+        if (savedCfg.controller?.enabled && savedCfg.controller?.name) {
+          resolvedAddons.push({
+            id: "addon-controller",
+            name: savedCfg.controller.name,
+            price: ctrlVar ? Math.max(0, getRubAmount(ctrlVar) - basePrice) : (savedCfg.controller.price ?? 40000),
+          })
+        }
+      }
       kitConfig = {
         mode: "addons",
         basePrice,
-        software: {
-          enabled: Boolean(savedCfg.software?.name && swVar),
-          name: savedCfg.software?.name || "Лицензия ПО ApekSurv 8.0",
-          price: swVar ? Math.max(0, getRubAmount(swVar) - basePrice) : (savedCfg.software?.price ?? 20000),
-        },
-        controller: {
-          enabled: Boolean(savedCfg.controller?.name && ctrlVar),
-          name: savedCfg.controller?.name || "Контроллер CS3i",
-          price: ctrlVar ? Math.max(0, getRubAmount(ctrlVar) - basePrice) : (savedCfg.controller?.price ?? 40000),
-        },
+        addons: resolvedAddons,
+        software: resolvedAddons.find((a) => a.id === "addon-software")
+          ? { enabled: true, name: resolvedAddons.find((a) => a.id === "addon-software")!.name, price: resolvedAddons.find((a) => a.id === "addon-software")!.price }
+          : null,
+        controller: resolvedAddons.find((a) => a.id === "addon-controller")
+          ? { enabled: true, name: resolvedAddons.find((a) => a.id === "addon-controller")!.name, price: resolvedAddons.find((a) => a.id === "addon-controller")!.price }
+          : null,
         fullPrice: fullVar ? getRubAmount(fullVar) : (savedCfg.fullPrice ?? null),
         hasBonusPole: Boolean(savedCfg.hasBonusPole),
         bonusPoleText: savedCfg.bonusPoleText || "карбоновая веха 2.2 м в подарок",
       }
     } else {
-      const varOlds = (meta.variant_old_prices || {}) as Record<string, number>
+      const otherVariants = variants.filter((v: any) => v.id !== baseVar?.id)
+      const convertedAddons: KitAddonInput[] = otherVariants.map((v: any, idx: number) => {
+        const amt = getRubAmount(v)
+        const delta = amt > basePrice ? amt - basePrice : amt
+        return {
+          id: `addon-${idx + 1}`,
+          name: String(v.title || `Опция ${idx + 1}`),
+          price: Math.max(0, Math.round(delta)),
+        }
+      })
       kitConfig = {
-        mode: "variants",
-        variants: variants.map((v: any) => ({
-          id: v.id,
-          sku: v.sku || "",
-          title: v.title || "Базовая",
-          price: getRubAmount(v),
-          oldPrice: varOlds[v.id] ?? varOlds[v.sku] ?? null,
-        })),
+        mode: "addons",
+        basePrice,
+        addons: convertedAddons,
+        fullPrice: null,
+        hasBonusPole: false,
+        bonusPoleText: "карбоновая веха 2.2 м в подарок",
       }
     }
   } else {
-    const swVar = variants.find((v: any) => String(v.sku || "").endsWith("-software"))
-    const ctrlVar = variants.find((v: any) => String(v.sku || "").endsWith("-controller"))
-    const fullVar = variants.find((v: any) => String(v.sku || "").endsWith("-full"))
     const hasLegacyAddons = Boolean(
       (swVar || ctrlVar || fallback.kitOptions?.software || fallback.kitOptions?.controller) &&
       variants.every((v: any) =>
@@ -226,35 +270,52 @@ export function hydrateApeksProduct(remote: any) {
     )
 
     if (hasLegacyAddons && variants.length > 0) {
+      const legacyAddons: KitAddonInput[] = []
+      if (swVar) {
+        legacyAddons.push({
+          id: "addon-software",
+          name: fallback.kitOptions?.software?.name || "Лицензия ПО ApekSurv 8.0",
+          price: Math.max(0, getRubAmount(swVar) - basePrice),
+        })
+      }
+      if (ctrlVar) {
+        legacyAddons.push({
+          id: "addon-controller",
+          name: fallback.kitOptions?.controller?.name || "Контроллер CS3i",
+          price: Math.max(0, getRubAmount(ctrlVar) - basePrice),
+        })
+      }
       kitConfig = {
         mode: "addons",
         basePrice,
-        software: {
-          enabled: Boolean(swVar),
-          name: fallback.kitOptions?.software?.name || "Лицензия ПО ApekSurv 8.0",
-          price: swVar ? Math.max(0, getRubAmount(swVar) - basePrice) : (fallback.kitOptions?.software?.price ?? 20000),
-        },
-        controller: {
-          enabled: Boolean(ctrlVar),
-          name: fallback.kitOptions?.controller?.name || "Контроллер CS3i",
-          price: ctrlVar ? Math.max(0, getRubAmount(ctrlVar) - basePrice) : (fallback.kitOptions?.controller?.price ?? 40000),
-        },
+        addons: legacyAddons,
+        software: legacyAddons.find((a) => a.id === "addon-software")
+          ? { enabled: true, name: legacyAddons.find((a) => a.id === "addon-software")!.name, price: legacyAddons.find((a) => a.id === "addon-software")!.price }
+          : null,
+        controller: legacyAddons.find((a) => a.id === "addon-controller")
+          ? { enabled: true, name: legacyAddons.find((a) => a.id === "addon-controller")!.name, price: legacyAddons.find((a) => a.id === "addon-controller")!.price }
+          : null,
         fullPrice: fullVar ? getRubAmount(fullVar) : null,
         hasBonusPole: Boolean(fallback.hasBonusPole || fallback.kitOptions?.bonusPole),
         bonusPoleText: fallback.kitOptions?.bonusPole || "карбоновая веха 2.2 м в подарок",
       }
     } else {
+      const otherVariants = variants.filter((v: any) => v.id !== baseVar?.id)
       kitConfig = {
-        mode: "variants",
-        variants: variants.length
-          ? variants.map((v: any) => ({
-              id: v.id,
-              sku: v.sku || "",
-              title: v.title || "Базовая",
-              price: getRubAmount(v),
-              oldPrice: null,
-            }))
-          : [{ title: "Базовая", sku: "", price: basePrice, oldPrice: null }],
+        mode: "addons",
+        basePrice,
+        addons: otherVariants.map((v: any, idx: number) => {
+          const amt = getRubAmount(v)
+          const delta = amt > basePrice ? amt - basePrice : amt
+          return {
+            id: `addon-${idx + 1}`,
+            name: String(v.title || `Опция ${idx + 1}`),
+            price: Math.max(0, Math.round(delta)),
+          }
+        }),
+        fullPrice: null,
+        hasBonusPole: false,
+        bonusPoleText: "карбоновая веха 2.2 м в подарок",
       }
     }
   }
@@ -348,46 +409,134 @@ function buildVariantsAndMeta(
     amount: number
     oldPrice?: number | null
   }> = []
+  const kitMasks: Record<string, number> = {}
 
-  if (cfg?.mode === "addons") {
-    const swEnabled = Boolean(cfg.software?.enabled && cfg.software?.name?.trim())
-    const ctrlEnabled = Boolean(cfg.controller?.enabled && cfg.controller?.name?.trim())
-    const swPrice = Math.max(0, Math.round(Number(cfg.software?.price) || 0))
-    const ctrlPrice = Math.max(0, Math.round(Number(cfg.controller?.price) || 0))
-    const effBase = cfg.basePrice !== undefined ? Math.max(0, Math.round(Number(cfg.basePrice) || 0)) : basePrice
+  if (!cfg || cfg.mode === "addons") {
+    const rawAddons: KitAddonInput[] = Array.isArray(cfg?.addons)
+      ? cfg.addons
+      : [
+          ...(cfg?.software?.enabled && cfg?.software?.name?.trim()
+            ? [{ id: "addon-software", name: cfg.software.name.trim(), price: Number(cfg.software.price) || 0 }]
+            : []),
+          ...(cfg?.controller?.enabled && cfg?.controller?.name?.trim()
+            ? [{ id: "addon-controller", name: cfg.controller.name.trim(), price: Number(cfg.controller.price) || 0 }]
+            : []),
+        ]
 
-    variantSpecs.push({ title: "Базовая", sku: `${skuPrefix}-base`, amount: effBase })
-    if (swEnabled) {
-      variantSpecs.push({ title: "С ПО", sku: `${skuPrefix}-software`, amount: effBase + swPrice })
-    }
-    if (ctrlEnabled) {
-      variantSpecs.push({ title: "С контроллером", sku: `${skuPrefix}-controller`, amount: effBase + ctrlPrice })
-    }
-    if (swEnabled && ctrlEnabled) {
-      const fullAmt = cfg.fullPrice !== undefined && cfg.fullPrice !== null && Number(cfg.fullPrice) > 0
+    const cleanAddons: KitAddonInput[] = rawAddons
+      .filter((a) => a && String(a.name || "").trim())
+      .slice(0, 5)
+      .map((a, idx) => ({
+        id: String(a.id || `addon-${idx + 1}`),
+        name: String(a.name).trim(),
+        price: Math.max(0, Math.round(Number(a.price) || 0)),
+      }))
+
+    const effBase = cfg?.basePrice !== undefined ? Math.max(0, Math.round(Number(cfg.basePrice) || 0)) : basePrice
+    const fullPriceOverride =
+      cfg?.fullPrice !== undefined && cfg?.fullPrice !== null && Number(cfg.fullPrice) > 0
         ? Math.round(Number(cfg.fullPrice))
-        : effBase + swPrice + ctrlPrice
-      variantSpecs.push({ title: "Полный комплект", sku: `${skuPrefix}-full`, amount: fullAmt })
-    }
-  } else {
-    const rawVars = Array.isArray(cfg?.variants) && cfg.variants.length > 0
-      ? cfg.variants
-      : [{ title: "Базовая", sku: `${skuPrefix}-base`, price: basePrice, oldPrice: payload.old_price ?? null }]
+        : null
+
+    const n = cleanAddons.length
     const seenTitles = new Set<string>()
-    rawVars.forEach((v, idx) => {
-      let title = String(v.title || `Комплектация ${idx + 1}`).trim()
-      if (seenTitles.has(title)) title = `${title} (${idx + 1})`
+    variantSpecs.push({ title: "Базовая", sku: `${skuPrefix}-base`, amount: effBase })
+    seenTitles.add("Базовая")
+    kitMasks[`${skuPrefix}-base`] = 0
+
+    for (let mask = 1; mask < (1 << n); mask += 1) {
+      const chosen = cleanAddons.filter((_, i) => (mask & (1 << i)) !== 0)
+      const isAll = n >= 2 && mask === (1 << n) - 1
+      const sumDelta = chosen.reduce((sum, a) => sum + a.price, 0)
+      const amount = isAll && fullPriceOverride !== null ? fullPriceOverride : effBase + sumDelta
+
+      let sku = `${skuPrefix}-kit-${mask}`
+      let title = chosen.map((c) => c.name).join(" + ").slice(0, 120)
+
+      if (chosen.length === 1 && chosen[0].id === "addon-software") {
+        sku = `${skuPrefix}-software`
+        title = "С ПО"
+      } else if (chosen.length === 1 && chosen[0].id === "addon-controller") {
+        sku = `${skuPrefix}-controller`
+        title = "С контроллером"
+      } else if (
+        isAll &&
+        cleanAddons.some((a) => a.id === "addon-software" || a.id === "addon-controller")
+      ) {
+        sku = `${skuPrefix}-full`
+        title = "Полный комплект"
+      }
+
+      if (seenTitles.has(title)) {
+        title = `${title} (${mask})`
+      }
       seenTitles.add(title)
-      const sku = String(v.sku || "").trim() || `${skuPrefix}-${idx === 0 ? "base" : `kit-${idx + 1}`}`
-      variantSpecs.push({
-        id: v.id,
-        title,
-        sku,
-        amount: Math.max(0, Math.round(Number(v.price) || 0)),
-        oldPrice: v.oldPrice !== undefined && v.oldPrice !== null ? Math.round(Number(v.oldPrice)) : null,
-      })
+      variantSpecs.push({ title, sku, amount })
+      kitMasks[sku] = mask
+    }
+
+    const usedExistingIds = new Set<string>()
+    const variantOldPrices: Record<string, number> = {}
+    const builtVariants = variantSpecs.map((spec) => {
+      const matched = existingVariants.find(
+        (ev) => !usedExistingIds.has(ev.id) && (ev.sku === spec.sku || ev.title === spec.title)
+      )
+      if (matched) usedExistingIds.add(matched.id)
+      const existingRubPriceId = matched ? getRubPriceId(matched) : undefined
+      return {
+        ...(matched ? { id: matched.id } : {}),
+        title: spec.title,
+        sku: spec.sku,
+        manage_inventory: false,
+        options: { [optionTitle]: spec.title },
+        prices: [
+          existingRubPriceId
+            ? { id: existingRubPriceId, currency_code: "rub", amount: spec.amount }
+            : { currency_code: "rub", amount: spec.amount },
+        ],
+      }
     })
+
+    const swAddon = cleanAddons.find((a) => a.id === "addon-software")
+    const ctrlAddon = cleanAddons.find((a) => a.id === "addon-controller")
+    const normalizedKitConfig: KitConfigInput = {
+      mode: "addons",
+      basePrice: effBase,
+      addons: cleanAddons,
+      software: swAddon ? { enabled: true, name: swAddon.name, price: swAddon.price } : null,
+      controller: ctrlAddon ? { enabled: true, name: ctrlAddon.name, price: ctrlAddon.price } : null,
+      fullPrice: fullPriceOverride,
+      hasBonusPole: Boolean(cfg?.hasBonusPole && cleanAddons.length >= 2),
+      bonusPoleText: cfg?.bonusPoleText?.trim() || "карбоновая веха 2.2 м в подарок",
+    }
+
+    return {
+      builtVariants,
+      normalizedKitConfig,
+      kitMasks,
+      variantOldPrices,
+      finalBasePrice: effBase,
+      optionTitles: variantSpecs.map((s) => s.title),
+    }
   }
+
+  const rawVars = Array.isArray(cfg?.variants) && cfg.variants.length > 0
+    ? cfg.variants
+    : [{ title: "Базовая", sku: `${skuPrefix}-base`, price: basePrice, oldPrice: payload.old_price ?? null }]
+  const seenTitles = new Set<string>()
+  rawVars.forEach((v, idx) => {
+    let title = String(v.title || `Комплектация ${idx + 1}`).trim()
+    if (seenTitles.has(title)) title = `${title} (${idx + 1})`
+    seenTitles.add(title)
+    const sku = String(v.sku || "").trim() || `${skuPrefix}-${idx === 0 ? "base" : `kit-${idx + 1}`}`
+    variantSpecs.push({
+      id: v.id,
+      title,
+      sku,
+      amount: Math.max(0, Math.round(Number(v.price) || 0)),
+      oldPrice: v.oldPrice !== undefined && v.oldPrice !== null ? Math.round(Number(v.oldPrice)) : null,
+    })
+  })
 
   const usedExistingIds = new Set<string>()
   const variantOldPrices: Record<string, number> = {}
@@ -420,36 +569,20 @@ function buildVariantsAndMeta(
     }
   })
 
-  const normalizedKitConfig: KitConfigInput = cfg?.mode === "addons"
-    ? {
-        mode: "addons",
-        basePrice: variantSpecs[0]?.amount ?? basePrice,
-        software: cfg.software?.enabled && cfg.software?.name?.trim()
-          ? { enabled: true, name: cfg.software.name.trim(), price: Math.max(0, Math.round(Number(cfg.software.price) || 0)) }
-          : null,
-        controller: cfg.controller?.enabled && cfg.controller?.name?.trim()
-          ? { enabled: true, name: cfg.controller.name.trim(), price: Math.max(0, Math.round(Number(cfg.controller.price) || 0)) }
-          : null,
-        fullPrice: cfg.fullPrice !== undefined && cfg.fullPrice !== null && Number(cfg.fullPrice) > 0
-          ? Math.round(Number(cfg.fullPrice))
-          : null,
-        hasBonusPole: Boolean(cfg.hasBonusPole),
-        bonusPoleText: cfg.bonusPoleText?.trim() || "карбоновая веха 2.2 м в подарок",
-      }
-    : {
-        mode: "variants",
-        variants: variantSpecs.map((s) => ({
-          title: s.title,
-          sku: s.sku,
-          price: s.amount,
-          oldPrice: s.oldPrice ?? null,
-        })),
-      }
+  const normalizedKitConfig: KitConfigInput = {
+    mode: "variants",
+    variants: variantSpecs.map((s) => ({
+      title: s.title,
+      sku: s.sku,
+      price: s.amount,
+      oldPrice: s.oldPrice ?? null,
+    })),
+  }
 
   const finalBasePrice = variantSpecs[0]?.amount ?? basePrice
   const optionTitles = variantSpecs.map((s) => s.title)
 
-  return { builtVariants, normalizedKitConfig, variantOldPrices, finalBasePrice, optionTitles }
+  return { builtVariants, normalizedKitConfig, kitMasks, variantOldPrices, finalBasePrice, optionTitles }
 }
 
 export async function createApeksProduct(container: MedusaContainer, payload: ApeksProductInput) {
@@ -472,7 +605,7 @@ export async function createApeksProduct(container: MedusaContainer, payload: Ap
   const skuPrefix = String(payload.article || "").trim() || handle.toUpperCase()
   const optionTitle = "Комплектация"
 
-  const { builtVariants, normalizedKitConfig, variantOldPrices, finalBasePrice, optionTitles } = buildVariantsAndMeta(
+  const { builtVariants, normalizedKitConfig, kitMasks, variantOldPrices, finalBasePrice, optionTitles } = buildVariantsAndMeta(
     payload,
     skuPrefix,
     [],
@@ -527,6 +660,7 @@ export async function createApeksProduct(container: MedusaContainer, payload: Ap
             discount_percent: discountPercent,
             variant_old_prices: variantOldPrices,
             kit_config: normalizedKitConfig,
+            kit_masks: kitMasks,
             brochure_url: brochureUrl,
             brochure_file_name: brochureUrl ? String(payload.brochure_file_name || "brochure.pdf") : "",
             brochure_size: brochureUrl ? String(payload.brochure_size || "") : "",
@@ -568,7 +702,7 @@ export async function updateApeksProduct(container: MedusaContainer, id: string,
     || baseVar?.sku?.replace(/-(base|software|controller|full)$/, "")
     || String(raw.handle || id)
 
-  const { builtVariants, normalizedKitConfig, variantOldPrices, finalBasePrice, optionTitles } = buildVariantsAndMeta(
+  const { builtVariants, normalizedKitConfig, kitMasks, variantOldPrices, finalBasePrice, optionTitles } = buildVariantsAndMeta(
     payload,
     skuPrefix,
     Array.isArray(raw.variants) ? raw.variants : [],
@@ -646,6 +780,7 @@ export async function updateApeksProduct(container: MedusaContainer, id: string,
     discount_percent: discountPercent,
     variant_old_prices: variantOldPrices,
     kit_config: normalizedKitConfig,
+    kit_masks: kitMasks,
     brochure_url: brochureUrl,
     brochure_file_name: brochureUrl
       ? String(payload.brochure_file_name ?? prevMeta.brochure_file_name ?? "brochure.pdf")

@@ -12,7 +12,7 @@ import {
   Text,
   Textarea,
 } from "@medusajs/ui"
-import { type ChangeEvent, useEffect, useState } from "react"
+import { type ChangeEvent, type DragEvent, useEffect, useState } from "react"
 
 export type FilterOption = {
   id: string
@@ -47,6 +47,12 @@ export type CategoryItem = {
 export type PromoFeature = { title: string; text: string }
 export type SpecGroup = { group: string; items: { name: string; val: string }[] }
 
+export type KitAddonRow = {
+  id: string
+  name: string
+  price: number
+}
+
 export type KitVariantRow = {
   id?: string
   sku: string
@@ -58,8 +64,7 @@ export type KitVariantRow = {
 export type KitConfigState = {
   mode: "addons" | "variants"
   basePrice?: number
-  software?: { enabled: boolean; name: string; price: number } | null
-  controller?: { enabled: boolean; name: string; price: number } | null
+  addons: KitAddonRow[]
   fullPrice?: number | null
   hasBonusPole?: boolean
   bonusPoleText?: string | null
@@ -69,10 +74,10 @@ export type KitConfigState = {
 export type ApeksProductFormState = {
   id?: string
   title: string
-  subtitle: string
   description: string
   short_desc: string
   handle: string
+  apeks_slug?: string
   article: string
   manufacturer: string
   status: "published" | "draft"
@@ -98,7 +103,6 @@ export type ApeksProductFormState = {
 export function createEmptyProductState(): ApeksProductFormState {
   return {
     title: "",
-    subtitle: "",
     description: "",
     short_desc: "",
     handle: "",
@@ -122,55 +126,77 @@ export function createEmptyProductState(): ApeksProductFormState {
     specs: [],
     filters: [],
     kit_config: {
-      mode: "variants",
-      variants: [{ title: "Базовая", sku: "", price: 0, oldPrice: null }],
+      mode: "addons",
+      basePrice: 0,
+      addons: [],
+      fullPrice: null,
+      hasBonusPole: false,
+      bonusPoleText: "карбоновая веха 2.2 м в подарок",
     },
   }
 }
 
 export function normalizeFormState(raw: Partial<ApeksProductFormState>): ApeksProductFormState {
   const base = createEmptyProductState()
-  const kc = raw.kit_config
-  let kit_config: KitConfigState
+  const kc = raw.kit_config as any
+  const basePrice = Number(kc?.basePrice ?? raw.price ?? 0)
+  let addons: KitAddonRow[] = []
+
   if (kc?.mode === "addons") {
-    kit_config = {
-      mode: "addons",
-      basePrice: Number(kc.basePrice ?? raw.price ?? 0),
-      software: {
-        enabled: Boolean(kc.software?.enabled),
-        name: kc.software?.name || "Лицензия ПО ApekSurv 8.0",
-        price: Number(kc.software?.price ?? 20000),
-      },
-      controller: {
-        enabled: Boolean(kc.controller?.enabled),
-        name: kc.controller?.name || "Контроллер CS3i",
-        price: Number(kc.controller?.price ?? 40000),
-      },
-      fullPrice: kc.fullPrice !== undefined && kc.fullPrice !== null ? Number(kc.fullPrice) : null,
-      hasBonusPole: Boolean(kc.hasBonusPole),
-      bonusPoleText: kc.bonusPoleText || "карбоновая веха 2.2 м в подарок",
-    }
-  } else {
-    const vars = Array.isArray(kc?.variants) && kc!.variants.length > 0
-      ? kc!.variants.map((v) => ({
-          id: v.id,
-          sku: String(v.sku || ""),
-          title: String(v.title || "Базовая"),
-          price: Number(v.price || 0),
-          oldPrice: v.oldPrice !== undefined && v.oldPrice !== null ? Number(v.oldPrice) : null,
+    if (Array.isArray(kc.addons)) {
+      addons = kc.addons
+        .filter((a: any) => a && String(a.name || "").trim())
+        .map((a: any, idx: number) => ({
+          id: String(a.id || `addon-${idx + 1}`),
+          name: String(a.name || "").trim(),
+          price: Math.max(0, Math.round(Number(a.price) || 0)),
         }))
-      : [{ title: "Базовая", sku: String(raw.article || ""), price: Number(raw.price || 0), oldPrice: null }]
-    kit_config = { mode: "variants", variants: vars }
+    } else {
+      if (kc.software?.enabled && kc.software?.name) {
+        addons.push({
+          id: "addon-software",
+          name: String(kc.software.name),
+          price: Math.max(0, Math.round(Number(kc.software.price) || 0)),
+        })
+      }
+      if (kc.controller?.enabled && kc.controller?.name) {
+        addons.push({
+          id: "addon-controller",
+          name: String(kc.controller.name),
+          price: Math.max(0, Math.round(Number(kc.controller.price) || 0)),
+        })
+      }
+    }
+  } else if (Array.isArray(kc?.variants) && kc.variants.length > 1) {
+    const firstAmt = Number(kc.variants[0]?.price ?? basePrice)
+    addons = kc.variants.slice(1).map((v: any, idx: number) => {
+      const amt = Number(v.price) || 0
+      const delta = amt > firstAmt ? amt - firstAmt : amt
+      return {
+        id: `addon-${idx + 1}`,
+        name: String(v.title || `Опция ${idx + 1}`),
+        price: Math.max(0, Math.round(delta)),
+      }
+    })
+  }
+
+  const kit_config: KitConfigState = {
+    mode: "addons",
+    basePrice,
+    addons,
+    fullPrice: kc?.fullPrice !== undefined && kc?.fullPrice !== null ? Number(kc.fullPrice) : null,
+    hasBonusPole: Boolean(kc?.hasBonusPole),
+    bonusPoleText: kc?.bonusPoleText || "карбоновая веха 2.2 м в подарок",
   }
 
   return {
     ...base,
     ...raw,
     title: String(raw.title || ""),
-    subtitle: String(raw.subtitle || ""),
     description: String(raw.description || ""),
     short_desc: String(raw.short_desc || ""),
     handle: String(raw.handle || ""),
+    apeks_slug: raw.apeks_slug ? String(raw.apeks_slug) : undefined,
     article: String(raw.article || ""),
     manufacturer: String(raw.manufacturer || "APEKS"),
     status: raw.status === "draft" ? "draft" : "published",
@@ -206,29 +232,181 @@ function formatFileSize(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} КБ`
 }
 
-async function uploadAdminFile(file: File): Promise<{ url: string; name: string; sizeLabel: string }> {
-  const form = new FormData()
-  form.append("files", file, file.name)
-  const res = await fetch("/admin/uploads", {
-    method: "POST",
-    credentials: "include",
-    body: form,
+function uploadAdminFile(
+  file: File,
+  onProgress?: (pct: number) => void
+): Promise<{ url: string; name: string; sizeLabel: string }> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData()
+    form.append("files", file, file.name)
+    const xhr = new XMLHttpRequest()
+    xhr.open("POST", "/admin/apeks-uploads", true)
+    xhr.withCredentials = true
+
+    if (xhr.upload && onProgress) {
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)))
+        }
+      }
+    }
+
+    xhr.onload = () => {
+      let json: any = {}
+      try {
+        json = JSON.parse(xhr.responseText || "{}")
+      } catch {
+        json = {}
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new Error(json.message || `Ошибка загрузки файла (${xhr.status})`))
+        return
+      }
+      const uploaded = json.files?.[0]
+      if (!uploaded?.url) {
+        reject(new Error("Сервер не вернул URL загруженного файла"))
+        return
+      }
+      if (onProgress) onProgress(100)
+      const ext = file.name.split(".").pop()?.toUpperCase() || "FILE"
+      const sz = formatFileSize(file.size)
+      resolve({
+        url: String(uploaded.url),
+        name: file.name,
+        sizeLabel: sz ? `${ext}, ${sz}` : ext,
+      })
+    }
+
+    xhr.onerror = () => {
+      reject(new Error("Сетевая ошибка при загрузке файла на сервер"))
+    }
+    xhr.ontimeout = () => {
+      reject(new Error("Превышено время ожидания загрузки файла"))
+    }
+    xhr.send(form)
   })
-  const json = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    throw new Error(json.message || "Ошибка загрузки файла")
+}
+
+type NumericInputProps = {
+  value: number | null | undefined
+  onChangeNumber: (next: number | null) => void
+  allowZeroEmpty?: boolean
+  placeholder?: string
+  disabled?: boolean
+  max?: number
+}
+
+const NumericPriceInput = ({
+  value,
+  onChangeNumber,
+  allowZeroEmpty = true,
+  placeholder = "0",
+  disabled = false,
+  max,
+}: NumericInputProps) => {
+  const formatVal = (val: number | null | undefined) => {
+    if (val === null || val === undefined) return ""
+    if (allowZeroEmpty && val === 0) return ""
+    return String(val)
   }
-  const uploaded = json.files?.[0]
-  if (!uploaded?.url) {
-    throw new Error("Сервер не вернул URL загруженного файла")
+
+  const [text, setText] = useState<string>(() => formatVal(value))
+
+  useEffect(() => {
+    const numInState = text === "" ? null : Number(text)
+    if (value === null || value === undefined) {
+      if (text !== "") setText("")
+      return
+    }
+    if (value === 0 && text === "") return
+    if (numInState !== value) {
+      setText(String(value))
+    }
+  }, [value])
+
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const cleaned = e.target.value.replace(/[^\d]/g, "")
+    setText(cleaned)
+    if (cleaned === "") {
+      onChangeNumber(null)
+      return
+    }
+    let parsed = Number(cleaned)
+    if (max !== undefined && parsed > max) parsed = max
+    onChangeNumber(parsed)
   }
-  const ext = file.name.split(".").pop()?.toUpperCase() || "FILE"
-  const sz = formatFileSize(file.size)
-  return {
-    url: String(uploaded.url),
-    name: file.name,
-    sizeLabel: sz ? `${ext}, ${sz}` : ext,
+
+  return (
+    <Input
+      type="text"
+      inputMode="numeric"
+      disabled={disabled}
+      value={text}
+      placeholder={placeholder}
+      onChange={handleChange}
+    />
+  )
+}
+
+type DropZoneProps = {
+  accept?: string
+  multiple?: boolean
+  uploading: boolean
+  progress: number
+  title: string
+  subtitle?: string
+  onFiles: (files: FileList) => void
+}
+
+const FileDropZone = ({ accept, multiple, uploading, progress, title, subtitle, onFiles }: DropZoneProps) => {
+  const [dragOver, setDragOver] = useState(false)
+
+  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragOver(false)
+    if (uploading) return
+    if (e.dataTransfer?.files?.length) {
+      onFiles(e.dataTransfer.files)
+    }
   }
+
+  return (
+    <label
+      onDragOver={(e) => {
+        e.preventDefault()
+        if (!uploading) setDragOver(true)
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={handleDrop}
+      className={`flex flex-col items-center justify-center rounded-lg border border-dashed px-4 py-4 text-center transition cursor-pointer ${
+        dragOver
+          ? "border-ui-border-interactive bg-ui-bg-subtle"
+          : "border-ui-border-strong bg-ui-bg-subtle/40 hover:bg-ui-bg-subtle"
+      }`}
+    >
+      <div className="flex items-center gap-1.5 text-xs font-medium text-ui-fg-base">
+        <Plus />
+        <span>{uploading ? `Загрузка... ${progress}%` : title}</span>
+      </div>
+      {subtitle ? (
+        <span className="mt-1 text-[11px] text-ui-fg-subtle">{subtitle}</span>
+      ) : null}
+      <input
+        type="file"
+        accept={accept}
+        multiple={multiple}
+        disabled={uploading}
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) {
+            onFiles(e.target.files)
+            e.target.value = ""
+          }
+        }}
+      />
+    </label>
+  )
 }
 
 type Props = {
@@ -255,7 +433,9 @@ export const ApeksProductEditor = ({
   const [form, setForm] = useState<ApeksProductFormState>(() => normalizeFormState(initialState))
   const [saving, setSaving] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
+  const [imageProgress, setImageProgress] = useState(0)
   const [uploadingBrochure, setUploadingBrochure] = useState(false)
+  const [brochureProgress, setBrochureProgress] = useState(0)
   const [creatingCat, setCreatingCat] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState("")
   const [discountInput, setDiscountInput] = useState<string>(
@@ -272,10 +452,7 @@ export const ApeksProductEditor = ({
     setSuccess("")
   }, [initialState])
 
-  const effectiveBasePrice =
-    form.kit_config.mode === "variants"
-      ? Number(form.kit_config.variants?.[0]?.price ?? form.price ?? 0)
-      : Number(form.price || 0)
+  const effectiveBasePrice = Number(form.price || 0)
 
   const computedDiscountPct =
     form.old_price && form.old_price > effectiveBasePrice && effectiveBasePrice > 0
@@ -284,28 +461,12 @@ export const ApeksProductEditor = ({
 
   const setBasePriceEverywhere = (nextPrice: number, nextOldPrice: number | null) => {
     const cleanPrice = Math.max(0, Math.round(nextPrice))
-    setForm((prev) => {
-      if (prev.kit_config.mode === "variants" && prev.kit_config.variants?.length) {
-        const nextVars = prev.kit_config.variants.map((v, i) =>
-          i === 0 ? { ...v, price: cleanPrice, oldPrice: nextOldPrice } : v
-        )
-        return {
-          ...prev,
-          price: cleanPrice,
-          old_price: nextOldPrice,
-          kit_config: { ...prev.kit_config, variants: nextVars },
-        }
-      }
-      return {
-        ...prev,
-        price: cleanPrice,
-        old_price: nextOldPrice,
-        kit_config:
-          prev.kit_config.mode === "addons"
-            ? { ...prev.kit_config, basePrice: cleanPrice }
-            : prev.kit_config,
-      }
-    })
+    setForm((prev) => ({
+      ...prev,
+      price: cleanPrice,
+      old_price: nextOldPrice,
+      kit_config: { ...prev.kit_config, basePrice: cleanPrice },
+    }))
   }
 
   const applyPersonalDiscount = () => {
@@ -318,41 +479,16 @@ export const ApeksProductEditor = ({
     const factor = (100 - pct) / 100
 
     setForm((prev) => {
-      const currentBase =
-        prev.kit_config.mode === "variants"
-          ? Number(prev.kit_config.variants?.[0]?.price ?? prev.price ?? 0)
-          : Number(prev.price || 0)
+      const currentBase = Number(prev.price || 0)
       const originalBase =
         prev.old_price && prev.old_price > currentBase ? prev.old_price : currentBase
       const discountedBase = Math.max(1, Math.round(originalBase * factor))
-
-      if (prev.kit_config.mode === "variants" && prev.kit_config.variants?.length) {
-        const nextVars = prev.kit_config.variants.map((v) => {
-          const orig = v.oldPrice && v.oldPrice > v.price ? v.oldPrice : v.price
-          return {
-            ...v,
-            oldPrice: orig,
-            price: Math.max(1, Math.round(orig * factor)),
-          }
-        })
-        return {
-          ...prev,
-          price: nextVars[0]?.price ?? discountedBase,
-          old_price: nextVars[0]?.oldPrice ?? originalBase,
-          discount_percent: pct,
-          kit_config: { ...prev.kit_config, variants: nextVars },
-        }
-      }
-
       return {
         ...prev,
         price: discountedBase,
         old_price: originalBase,
         discount_percent: pct,
-        kit_config:
-          prev.kit_config.mode === "addons"
-            ? { ...prev.kit_config, basePrice: discountedBase }
-            : prev.kit_config,
+        kit_config: { ...prev.kit_config, basePrice: discountedBase },
       }
     })
   }
@@ -360,108 +496,30 @@ export const ApeksProductEditor = ({
   const resetDiscount = () => {
     setDiscountInput("")
     setForm((prev) => {
-      const currentBase =
-        prev.kit_config.mode === "variants"
-          ? Number(prev.kit_config.variants?.[0]?.price ?? prev.price ?? 0)
-          : Number(prev.price || 0)
+      const currentBase = Number(prev.price || 0)
       const restoredBase =
         prev.old_price && prev.old_price > currentBase ? prev.old_price : currentBase
-
-      if (prev.kit_config.mode === "variants" && prev.kit_config.variants?.length) {
-        const nextVars = prev.kit_config.variants.map((v) => ({
-          ...v,
-          price: v.oldPrice && v.oldPrice > v.price ? v.oldPrice : v.price,
-          oldPrice: null,
-        }))
-        return {
-          ...prev,
-          price: nextVars[0]?.price ?? restoredBase,
-          old_price: null,
-          discount_percent: null,
-          kit_config: { ...prev.kit_config, variants: nextVars },
-        }
-      }
-
       return {
         ...prev,
         price: restoredBase,
         old_price: null,
         discount_percent: null,
-        kit_config:
-          prev.kit_config.mode === "addons"
-            ? { ...prev.kit_config, basePrice: restoredBase }
-            : prev.kit_config,
+        kit_config: { ...prev.kit_config, basePrice: restoredBase },
       }
     })
   }
 
-  const switchKitMode = (nextMode: "addons" | "variants") => {
-    if (form.kit_config.mode === nextMode) return
-    setForm((prev) => {
-      if (nextMode === "variants") {
-        const curBase = Number(prev.kit_config.basePrice ?? prev.price ?? 0)
-        const sw = prev.kit_config.software
-        const ctrl = prev.kit_config.controller
-        const rows: KitVariantRow[] = [
-          { title: "Базовая", sku: prev.article ? `${prev.article}-base` : "", price: curBase, oldPrice: prev.old_price },
-        ]
-        if (sw?.enabled && sw.name) {
-          rows.push({
-            title: sw.name,
-            sku: prev.article ? `${prev.article}-software` : "",
-            price: curBase + (Number(sw.price) || 0),
-            oldPrice: null,
-          })
-        }
-        if (ctrl?.enabled && ctrl.name) {
-          rows.push({
-            title: ctrl.name,
-            sku: prev.article ? `${prev.article}-controller` : "",
-            price: curBase + (Number(ctrl.price) || 0),
-            oldPrice: null,
-          })
-        }
-        if (sw?.enabled && ctrl?.enabled) {
-          const full = prev.kit_config.fullPrice
-            ? Number(prev.kit_config.fullPrice)
-            : curBase + (Number(sw.price) || 0) + (Number(ctrl.price) || 0)
-          rows.push({
-            title: "Полный комплект",
-            sku: prev.article ? `${prev.article}-full` : "",
-            price: full,
-            oldPrice: null,
-          })
-        }
-        return { ...prev, kit_config: { mode: "variants", variants: rows } }
-      }
-      const curBase = Number(prev.kit_config.variants?.[0]?.price ?? prev.price ?? 0)
-      return {
-        ...prev,
-        price: curBase,
-        kit_config: {
-          mode: "addons",
-          basePrice: curBase,
-          software: { enabled: false, name: "Лицензия ПО ApekSurv 8.0", price: 20000 },
-          controller: { enabled: false, name: "Контроллер CS3i", price: 40000 },
-          fullPrice: null,
-          hasBonusPole: false,
-          bonusPoleText: "карбоновая веха 2.2 м в подарок",
-        },
-      }
-    })
-  }
-
-  const handleImageFiles = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
+  const handleImageFiles = async (files: FileList) => {
     if (!files?.length) return
     setUploadingImage(true)
+    setImageProgress(0)
     setError("")
     try {
       const uploadedUrls: string[] = []
       for (let i = 0; i < files.length; i += 1) {
         const file = files.item(i)
         if (!file) continue
-        const res = await uploadAdminFile(file)
+        const res = await uploadAdminFile(file, setImageProgress)
         uploadedUrls.push(res.url)
       }
       setForm((prev) => {
@@ -476,17 +534,18 @@ export const ApeksProductEditor = ({
       setError(err instanceof Error ? err.message : "Ошибка загрузки фото")
     } finally {
       setUploadingImage(false)
-      e.target.value = ""
+      setImageProgress(0)
     }
   }
 
-  const handleBrochureUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+  const handleBrochureFiles = async (files: FileList) => {
+    const file = files?.[0]
     if (!file) return
     setUploadingBrochure(true)
+    setBrochureProgress(0)
     setError("")
     try {
-      const uploaded = await uploadAdminFile(file)
+      const uploaded = await uploadAdminFile(file, setBrochureProgress)
       setForm((prev) => ({
         ...prev,
         brochure_url: uploaded.url,
@@ -494,10 +553,10 @@ export const ApeksProductEditor = ({
         brochure_size: uploaded.sizeLabel,
       }))
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка загрузки брошюры")
+      setError(err instanceof Error ? err.message : "Ошибка загрузки файла")
     } finally {
       setUploadingBrochure(false)
-      e.target.value = ""
+      setBrochureProgress(0)
     }
   }
 
@@ -541,10 +600,14 @@ export const ApeksProductEditor = ({
     setSuccess("")
     try {
       const endpoint = form.id ? `/admin/apeks-products/${form.id}` : "/admin/apeks-products"
-      const kitPayload =
-        form.kit_config.mode === "addons"
-          ? { ...form.kit_config, basePrice: effectiveBasePrice }
-          : form.kit_config
+      const kitPayload: KitConfigState = {
+        mode: "addons",
+        basePrice: effectiveBasePrice,
+        addons: form.kit_config.addons || [],
+        fullPrice: form.kit_config.fullPrice ?? null,
+        hasBonusPole: Boolean(form.kit_config.hasBonusPole),
+        bonusPoleText: form.kit_config.bonusPoleText || "карбоновая веха 2.2 м в подарок",
+      }
       const baseUpdateFields = {
         article: form.article,
         manufacturer: form.manufacturer,
@@ -611,8 +674,8 @@ export const ApeksProductEditor = ({
     setForm((prev) => ({ ...prev, promo_features: copy }))
   }
 
-  const moveVariant = (idx: number, dir: -1 | 1) => {
-    const list = form.kit_config.variants || []
+  const moveAddon = (idx: number, dir: -1 | 1) => {
+    const list = form.kit_config.addons || []
     const nextIdx = idx + dir
     if (nextIdx < 0 || nextIdx >= list.length) return
     const copy = [...list]
@@ -620,8 +683,7 @@ export const ApeksProductEditor = ({
     copy.splice(nextIdx, 0, item)
     setForm((prev) => ({
       ...prev,
-      price: Number(copy[0]?.price ?? prev.price),
-      kit_config: { ...prev.kit_config, variants: copy },
+      kit_config: { ...prev.kit_config, addons: copy },
     }))
   }
 
@@ -672,20 +734,12 @@ export const ApeksProductEditor = ({
           </div>
 
           <div className="px-6 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
+            <div className="md:col-span-2">
               <Label className="mb-1.5 block text-xs">Название товара *</Label>
               <Input
                 value={form.title}
                 onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
                 placeholder="Например: ГНСС-приемник APEKS AP60 PRO"
-              />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Подзаголовок (коротко под названием)</Label>
-              <Input
-                value={form.subtitle}
-                onChange={(e) => setForm((p) => ({ ...p, subtitle: e.target.value }))}
-                placeholder="Краткое описание модели в одну строку"
               />
             </div>
             <div>
@@ -783,26 +837,22 @@ export const ApeksProductEditor = ({
 
           {/* Images */}
           <div className="px-6 py-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <Label className="text-xs font-semibold block">Фотографии товара</Label>
-                <Text size="xsmall" className="text-ui-fg-subtle">
-                  Загрузите основное фото и дополнительные ракурсы для галереи.
-                </Text>
-              </div>
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium hover:bg-ui-bg-subtle">
-                <Plus />
-                <span>{uploadingImage ? "Загрузка..." : "Загрузить фото"}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  disabled={uploadingImage}
-                  onChange={handleImageFiles}
-                />
-              </label>
+            <div>
+              <Label className="text-xs font-semibold block">Фотографии товара</Label>
+              <Text size="xsmall" className="text-ui-fg-subtle">
+                Перетащите изображения в область ниже или нажмите, чтобы выбрать файлы для галереи.
+              </Text>
             </div>
+
+            <FileDropZone
+              accept="image/*"
+              multiple={true}
+              uploading={uploadingImage}
+              progress={imageProgress}
+              title="Перетащите фото сюда или выберите с компьютера"
+              subtitle="Поддерживается мультизагрузка PNG, JPG, WEBP"
+              onFiles={handleImageFiles}
+            />
 
             {form.images.length > 0 || form.thumbnail ? (
               <div className="flex flex-wrap gap-3">
@@ -883,11 +933,11 @@ export const ApeksProductEditor = ({
         </Container>
       )}
 
-      {/* Price & Personal Discount Block (like PRISM) */}
+      {/* Price & Personal Discount Block */}
       <Container className="divide-y p-0">
         <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <Heading level="h2">Цена и персональная скидка (как в PRISM)</Heading>
+            <Heading level="h2">Цена и персональная скидка</Heading>
             <Text size="small" className="text-ui-fg-subtle">
               При наличии скидки на карточке товара в каталоге, на главной и на странице товара появляется красный бейдж с %.
             </Text>
@@ -902,35 +952,28 @@ export const ApeksProductEditor = ({
         <div className="px-6 py-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div>
             <Label className="mb-1.5 block text-xs">Цена продажи (₽)</Label>
-            <Input
-              type="number"
-              min={0}
+            <NumericPriceInput
               value={effectiveBasePrice}
-              onChange={(e) => setBasePriceEverywhere(Number(e.target.value) || 0, form.old_price)}
+              placeholder="Например: 99000"
+              onChangeNumber={(next) => setBasePriceEverywhere(next ?? 0, form.old_price)}
             />
           </div>
           <div>
             <Label className="mb-1.5 block text-xs">Цена без скидки (зачёркнутая, ₽)</Label>
-            <Input
-              type="number"
-              min={0}
-              value={form.old_price ?? ""}
+            <NumericPriceInput
+              value={form.old_price}
               placeholder="Пусто = без скидки"
-              onChange={(e) => {
-                const raw = e.target.value.trim()
-                setBasePriceEverywhere(effectiveBasePrice, raw ? Number(raw) : null)
-              }}
+              onChangeNumber={(next) => setBasePriceEverywhere(effectiveBasePrice, next)}
             />
           </div>
           <div>
             <Label className="mb-1.5 block text-xs">Персональная скидка (%)</Label>
             <Input
-              type="number"
-              min={1}
-              max={99}
+              type="text"
+              inputMode="numeric"
               value={discountInput}
               placeholder="Например: 15"
-              onChange={(e) => setDiscountInput(e.target.value)}
+              onChange={(e) => setDiscountInput(e.target.value.replace(/[^\d]/g, "").slice(0, 2))}
             />
           </div>
           <div className="flex flex-wrap gap-2">
@@ -946,180 +989,104 @@ export const ApeksProductEditor = ({
         </div>
       </Container>
 
-      {/* Full Kit Management (Kits right of photo on Product page) */}
+      {/* Full Kit Management (Unified Multi-Checkbox Options right of photo) */}
       <Container className="divide-y p-0">
         <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <Heading level="h2">Комплектация товара (справа от фото на странице товара)</Heading>
+            <Heading level="h2">Комплектация товара (чекбоксы опций + к цене)</Heading>
             <Text size="small" className="text-ui-fg-subtle">
-              Полный контроль: добавление, редактирование и удаление комплектаций с точной ценой.
+              Покупатель сможет отмечать сразу несколько опций галочками; справа от опции выводится доплата (+ ₽ к базовой цене).
             </Text>
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="small"
-              variant={form.kit_config.mode === "addons" ? "primary" : "secondary"}
-              onClick={() => switchKitMode("addons")}
-            >
-              Чекбоксы ПО / Контроллер
-            </Button>
-            <Button
-              type="button"
-              size="small"
-              variant={form.kit_config.mode === "variants" ? "primary" : "secondary"}
-              onClick={() => switchKitMode("variants")}
-            >
-              Список комплектаций
-            </Button>
-          </div>
+          <Button
+            type="button"
+            size="small"
+            variant="secondary"
+            disabled={(form.kit_config.addons || []).length >= 5}
+            onClick={() => {
+              const next = [
+                ...(form.kit_config.addons || []),
+                { id: `addon-${Date.now()}`, name: "", price: 0 },
+              ]
+              setForm((p) => ({ ...p, kit_config: { ...p.kit_config, mode: "addons", addons: next } }))
+            }}
+          >
+            <Plus /> Добавить опцию комплектации
+          </Button>
         </div>
 
-        {form.kit_config.mode === "addons" ? (
-          <div className="px-6 py-4 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end border rounded-lg p-3">
-              <Label className="flex items-center gap-2 text-xs">
-                <Switch
-                  checked={Boolean(form.kit_config.software?.enabled)}
-                  onCheckedChange={(checked) =>
-                    setForm((p) => ({
-                      ...p,
-                      kit_config: {
-                        ...p.kit_config,
-                        software: {
-                          enabled: checked,
-                          name: p.kit_config.software?.name || "Лицензия ПО ApekSurv 8.0",
-                          price: p.kit_config.software?.price ?? 20000,
-                        },
-                      },
-                    }))
-                  }
-                />
-                <span>Опция 1 (ПО)</span>
-              </Label>
-              <div>
-                <Label className="mb-1 block text-xs">Название опции 1</Label>
-                <Input
-                  value={form.kit_config.software?.name || ""}
-                  disabled={!form.kit_config.software?.enabled}
-                  onChange={(e) =>
-                    setForm((p) => ({
-                      ...p,
-                      kit_config: {
-                        ...p.kit_config,
-                        software: {
-                          enabled: Boolean(p.kit_config.software?.enabled),
-                          name: e.target.value,
-                          price: p.kit_config.software?.price ?? 0,
-                        },
-                      },
-                    }))
-                  }
-                />
+        <div className="px-6 py-4 space-y-3">
+          {(form.kit_config.addons || []).length === 0 ? (
+            <Text size="small" className="text-ui-fg-subtle">
+              Дополнительных опций комплектации нет — товар продаётся по базовой цене ({formatRub(effectiveBasePrice)}). Нажмите «Добавить опцию комплектации», чтобы добавить ПО, контроллер, веху или другой аксессуар.
+            </Text>
+          ) : (
+            (form.kit_config.addons || []).map((addon, idx) => (
+              <div key={addon.id || idx} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end border rounded-lg p-3">
+                <div className="md:col-span-6">
+                  <Label className="mb-1 block text-xs">Название опции #{idx + 1}</Label>
+                  <Input
+                    value={addon.name}
+                    onChange={(e) => {
+                      const next = [...(form.kit_config.addons || [])]
+                      next[idx] = { ...next[idx], name: e.target.value }
+                      setForm((p) => ({ ...p, kit_config: { ...p.kit_config, addons: next } }))
+                    }}
+                    placeholder="Например: Лицензия ПО ApekSurv 8.0 или Контроллер CS3i"
+                  />
+                </div>
+                <div className="md:col-span-4">
+                  <Label className="mb-1 block text-xs">Доплата за опцию (+ ₽ к базовой цене)</Label>
+                  <NumericPriceInput
+                    value={addon.price}
+                    placeholder="Например: 20000"
+                    onChangeNumber={(nextVal) => {
+                      const next = [...(form.kit_config.addons || [])]
+                      next[idx] = { ...next[idx], price: nextVal ?? 0 }
+                      setForm((p) => ({ ...p, kit_config: { ...p.kit_config, addons: next } }))
+                    }}
+                  />
+                </div>
+                <div className="md:col-span-2 flex items-center justify-end gap-1">
+                  <Button type="button" size="small" variant="transparent" disabled={idx === 0} onClick={() => moveAddon(idx, -1)}>
+                    <ArrowUpMini />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="small"
+                    variant="transparent"
+                    disabled={idx === (form.kit_config.addons || []).length - 1}
+                    onClick={() => moveAddon(idx, 1)}
+                  >
+                    <ArrowDownMini />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="small"
+                    variant="transparent"
+                    onClick={() => {
+                      const next = (form.kit_config.addons || []).filter((_, i) => i !== idx)
+                      setForm((p) => ({ ...p, kit_config: { ...p.kit_config, addons: next } }))
+                    }}
+                  >
+                    <Trash />
+                  </Button>
+                </div>
               </div>
-              <div>
-                <Label className="mb-1 block text-xs">Доплата (+ ₽)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  disabled={!form.kit_config.software?.enabled}
-                  value={form.kit_config.software?.price ?? 0}
-                  onChange={(e) =>
-                    setForm((p) => ({
-                      ...p,
-                      kit_config: {
-                        ...p.kit_config,
-                        software: {
-                          enabled: Boolean(p.kit_config.software?.enabled),
-                          name: p.kit_config.software?.name || "ПО",
-                          price: Number(e.target.value) || 0,
-                        },
-                      },
-                    }))
-                  }
-                />
-              </div>
-            </div>
+            ))
+          )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end border rounded-lg p-3">
-              <Label className="flex items-center gap-2 text-xs">
-                <Switch
-                  checked={Boolean(form.kit_config.controller?.enabled)}
-                  onCheckedChange={(checked) =>
-                    setForm((p) => ({
-                      ...p,
-                      kit_config: {
-                        ...p.kit_config,
-                        controller: {
-                          enabled: checked,
-                          name: p.kit_config.controller?.name || "Контроллер CS3i",
-                          price: p.kit_config.controller?.price ?? 40000,
-                        },
-                      },
-                    }))
-                  }
-                />
-                <span>Опция 2 (Контроллер)</span>
-              </Label>
+          {(form.kit_config.addons || []).length >= 2 ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end pt-3 border-t">
               <div>
-                <Label className="mb-1 block text-xs">Название опции 2</Label>
-                <Input
-                  value={form.kit_config.controller?.name || ""}
-                  disabled={!form.kit_config.controller?.enabled}
-                  onChange={(e) =>
+                <Label className="mb-1 block text-xs">Спец-цена при выборе всех опций (₽, опц.)</Label>
+                <NumericPriceInput
+                  value={form.kit_config.fullPrice}
+                  placeholder="Пусто = сумма базовой и всех опций"
+                  onChangeNumber={(nextVal) =>
                     setForm((p) => ({
                       ...p,
-                      kit_config: {
-                        ...p.kit_config,
-                        controller: {
-                          enabled: Boolean(p.kit_config.controller?.enabled),
-                          name: e.target.value,
-                          price: p.kit_config.controller?.price ?? 0,
-                        },
-                      },
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <Label className="mb-1 block text-xs">Доплата (+ ₽)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  disabled={!form.kit_config.controller?.enabled}
-                  value={form.kit_config.controller?.price ?? 0}
-                  onChange={(e) =>
-                    setForm((p) => ({
-                      ...p,
-                      kit_config: {
-                        ...p.kit_config,
-                        controller: {
-                          enabled: Boolean(p.kit_config.controller?.enabled),
-                          name: p.kit_config.controller?.name || "Контроллер",
-                          price: Number(e.target.value) || 0,
-                        },
-                      },
-                    }))
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-              <div>
-                <Label className="mb-1 block text-xs">Спец-цена полного комплекта (₽, опц.)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  value={form.kit_config.fullPrice ?? ""}
-                  placeholder="По умолчанию: сумма базовой + опций"
-                  onChange={(e) =>
-                    setForm((p) => ({
-                      ...p,
-                      kit_config: {
-                        ...p.kit_config,
-                        fullPrice: e.target.value.trim() ? Number(e.target.value) : null,
-                      },
+                      kit_config: { ...p.kit_config, fullPrice: nextVal },
                     }))
                   }
                 />
@@ -1131,7 +1098,7 @@ export const ApeksProductEditor = ({
                     setForm((p) => ({ ...p, kit_config: { ...p.kit_config, hasBonusPole: Boolean(c) } }))
                   }
                 />
-                <Label className="text-xs">Подарок при полном комплекте</Label>
+                <Label className="text-xs">Подарок при выборе всех опций</Label>
               </div>
               <div>
                 <Label className="mb-1 block text-xs">Текст подарка</Label>
@@ -1144,120 +1111,8 @@ export const ApeksProductEditor = ({
                 />
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="px-6 py-4 space-y-3">
-            {(form.kit_config.variants || []).map((v, idx) => (
-              <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end border rounded-lg p-3">
-                <div className="md:col-span-4">
-                  <Label className="mb-1 block text-xs">Название комплектации {idx === 0 ? "(основная)" : ""}</Label>
-                  <Input
-                    value={v.title}
-                    onChange={(e) => {
-                      const next = [...(form.kit_config.variants || [])]
-                      next[idx] = { ...next[idx], title: e.target.value }
-                      setForm((p) => ({ ...p, kit_config: { ...p.kit_config, variants: next } }))
-                    }}
-                    placeholder="Например: С контроллером CS5i"
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <Label className="mb-1 block text-xs">SKU</Label>
-                  <Input
-                    value={v.sku}
-                    onChange={(e) => {
-                      const next = [...(form.kit_config.variants || [])]
-                      next[idx] = { ...next[idx], sku: e.target.value }
-                      setForm((p) => ({ ...p, kit_config: { ...p.kit_config, variants: next } }))
-                    }}
-                    placeholder={`${form.article || "SKU"}-${idx === 0 ? "base" : `kit-${idx + 1}`}`}
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <Label className="mb-1 block text-xs">Точная цена (₽)</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={v.price}
-                    onChange={(e) => {
-                      const nextPrice = Number(e.target.value) || 0
-                      const next = [...(form.kit_config.variants || [])]
-                      next[idx] = { ...next[idx], price: nextPrice }
-                      setForm((p) => ({
-                        ...p,
-                        price: idx === 0 ? nextPrice : p.price,
-                        kit_config: { ...p.kit_config, variants: next },
-                      }))
-                    }}
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <Label className="mb-1 block text-xs">Старая цена (₽)</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={v.oldPrice ?? ""}
-                    placeholder="Опционально"
-                    onChange={(e) => {
-                      const nextOld = e.target.value.trim() ? Number(e.target.value) : null
-                      const next = [...(form.kit_config.variants || [])]
-                      next[idx] = { ...next[idx], oldPrice: nextOld }
-                      setForm((p) => ({
-                        ...p,
-                        old_price: idx === 0 ? nextOld : p.old_price,
-                        kit_config: { ...p.kit_config, variants: next },
-                      }))
-                    }}
-                  />
-                </div>
-                <div className="md:col-span-2 flex items-center justify-end gap-1">
-                  <Button type="button" size="small" variant="transparent" disabled={idx === 0} onClick={() => moveVariant(idx, -1)}>
-                    <ArrowUpMini />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="small"
-                    variant="transparent"
-                    disabled={idx === (form.kit_config.variants || []).length - 1}
-                    onClick={() => moveVariant(idx, 1)}
-                  >
-                    <ArrowDownMini />
-                  </Button>
-                  <Button
-                    type="button"
-                    size="small"
-                    variant="transparent"
-                    disabled={(form.kit_config.variants || []).length <= 1}
-                    onClick={() => {
-                      const next = (form.kit_config.variants || []).filter((_, i) => i !== idx)
-                      setForm((p) => ({
-                        ...p,
-                        price: Number(next[0]?.price ?? p.price),
-                        kit_config: { ...p.kit_config, variants: next },
-                      }))
-                    }}
-                  >
-                    <Trash />
-                  </Button>
-                </div>
-              </div>
-            ))}
-            <Button
-              type="button"
-              size="small"
-              variant="secondary"
-              onClick={() => {
-                const next = [
-                  ...(form.kit_config.variants || []),
-                  { title: "", sku: "", price: effectiveBasePrice, oldPrice: null },
-                ]
-                setForm((p) => ({ ...p, kit_config: { ...p.kit_config, variants: next } }))
-              }}
-            >
-              <Plus /> Добавить комплектацию
-            </Button>
-          </div>
-        )}
+          ) : null}
+        </div>
       </Container>
 
       {/* Technical Advantages Block */}
@@ -1336,24 +1191,22 @@ export const ApeksProductEditor = ({
 
       {/* Brochure Upload Block */}
       <Container className="divide-y p-0">
-        <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-6 py-4 space-y-3">
           <div>
             <Heading level="h2">Брошюра товара (кнопка «Скачать брошюру» внизу страницы)</Heading>
             <Text size="small" className="text-ui-fg-subtle">
-              Загрузите PDF-брошюру или укажите прямую ссылку. Если файл не указан, блок брошюры не отображается.
+              Перетащите PDF-брошюру или другой файл ниже, либо укажите прямую ссылку. Если файл не указан, блок брошюры не отображается.
             </Text>
           </div>
-          <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium hover:bg-ui-bg-subtle">
-            <Plus />
-            <span>{uploadingBrochure ? "Загрузка..." : "Загрузить файл брошюры"}</span>
-            <input
-              type="file"
-              accept=".pdf,.doc,.docx,.zip,application/pdf"
-              className="hidden"
-              disabled={uploadingBrochure}
-              onChange={handleBrochureUpload}
-            />
-          </label>
+          <FileDropZone
+            accept=".pdf,.doc,.docx,.zip,.apk,application/pdf"
+            multiple={false}
+            uploading={uploadingBrochure}
+            progress={brochureProgress}
+            title="Перетащите файл брошюры сюда или выберите с компьютера"
+            subtitle="Поддерживаются PDF, ZIP, DOCX (до 512 МБ)"
+            onFiles={handleBrochureFiles}
+          />
         </div>
 
         <div className="px-6 py-4 grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
