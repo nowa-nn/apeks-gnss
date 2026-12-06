@@ -12,6 +12,7 @@ import { products } from '../../data/products.js';
 import { resolveAsset } from '../../utils/assets.js';
 import LinkTargetPicker from './LinkTargetPicker.vue';
 import PagesAndNavPanels from './PagesAndNavPanels.vue';
+import FileDropField from './FileDropField.vue';
 
 const router = useRouter();
 
@@ -36,7 +37,6 @@ const {
   rollbackToVersion: rollbackHomepage,
   discardChanges: discardHomepage,
   resetToTemplateDefaults: resetHomepageDefaults,
-  uploadMedia,
   selectTarget,
   openPanel,
   getDocument,
@@ -57,7 +57,6 @@ const loginError = ref('');
 const isLoggingIn = ref(false);
 const showHistory = ref(false);
 const historyDocKey = ref('homepage');
-const uploadingField = ref('');
 const uploadError = ref('');
 
 const docLabels = {
@@ -247,20 +246,12 @@ function formatDate(iso) {
   });
 }
 
-async function handleFileUpload(event, onDone, key = 'file') {
-  const file = event.target?.files?.[0];
-  if (!file) return;
-  uploadingField.value = key;
+function setUploadError(msg) {
+  uploadError.value = msg || 'Ошибка загрузки файла';
+}
+
+function clearUploadError() {
   uploadError.value = '';
-  try {
-    const url = await uploadMedia(file);
-    onDone(url);
-  } catch (err) {
-    uploadError.value = err.message || 'Ошибка загрузки файла';
-  } finally {
-    uploadingField.value = '';
-    if (event.target) event.target.value = '';
-  }
 }
 
 function moveItem(arr, index, delta) {
@@ -730,18 +721,13 @@ function setSelectedIndex(idx) {
                 </div>
 
                 <div class="p-3 rounded-lg bg-zinc-50 border border-zinc-200 space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium text-zinc-800">Фото баннера (Десктоп)</span>
-                    <label class="h-7 px-2.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium flex items-center cursor-pointer">
-                      {{ uploadingField === 'hero-desktop' ? 'Загрузка...' : 'Загрузить фото' }}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        class="hidden"
-                        @change="handleFileUpload($event, (url) => setHeroDesktopImage(currentSlide, url), 'hero-desktop')"
-                      />
-                    </label>
-                  </div>
+                  <span class="font-medium text-zinc-800 block">Фото баннера (Десктоп)</span>
+                  <FileDropField
+                    accept="image/*"
+                    label="Перетащите фото или выберите"
+                    @uploaded="({ url }) => { clearUploadError(); setHeroDesktopImage(currentSlide, url); }"
+                    @error="setUploadError"
+                  />
                   <img
                     v-if="currentSlide.desktopImage"
                     :src="resolveAsset(currentSlide.desktopImage)"
@@ -757,18 +743,13 @@ function setSelectedIndex(idx) {
                 </div>
 
                 <div class="p-3 rounded-lg bg-zinc-50 border border-zinc-200 space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium text-zinc-800">Фото баннера (Мобильное)</span>
-                    <label class="h-7 px-2.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium flex items-center cursor-pointer">
-                      {{ uploadingField === 'hero-mobile' ? 'Загрузка...' : 'Загрузить фото' }}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        class="hidden"
-                        @change="handleFileUpload($event, (url) => setHeroMobileImage(currentSlide, url), 'hero-mobile')"
-                      />
-                    </label>
-                  </div>
+                  <span class="font-medium text-zinc-800 block">Фото баннера (Мобильное)</span>
+                  <FileDropField
+                    accept="image/*"
+                    label="Перетащите фото или выберите"
+                    @uploaded="({ url }) => { clearUploadError(); setHeroMobileImage(currentSlide, url); }"
+                    @error="setUploadError"
+                  />
                   <img
                     v-if="currentSlide.mobileImage"
                     :src="resolveAsset(currentSlide.mobileImage)"
@@ -833,11 +814,13 @@ function setSelectedIndex(idx) {
                   <div class="flex items-center gap-2">
                     <img :src="resolveAsset(cat.image)" class="w-9 h-9 object-contain rounded border border-zinc-200 bg-white p-1 shrink-0" />
                     <input v-model="cat.image" type="text" class="flex-1 h-8 px-2 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" />
-                    <label class="h-8 px-2.5 rounded-md bg-zinc-900 text-white font-medium flex items-center cursor-pointer shrink-0">
-                      {{ uploadingField === `cat-${idx}` ? '...' : 'Фото' }}
-                      <input type="file" accept="image/*" class="hidden" @change="handleFileUpload($event, (u) => { cat.image = u; }, `cat-${idx}`)" />
-                    </label>
                   </div>
+                  <FileDropField
+                    accept="image/*"
+                    label="Перетащите фото категории или выберите"
+                    @uploaded="({ url }) => { clearUploadError(); cat.image = url; }"
+                    @error="setUploadError"
+                  />
                 </div>
               </div>
             </template>
@@ -930,13 +913,13 @@ function setSelectedIndex(idx) {
                     </option>
                   </select>
                   <textarea v-model="item.description" rows="2" class="w-full p-2 rounded-md border border-zinc-200 bg-white" placeholder="Краткое описание" />
-                  <div class="flex items-center gap-2">
-                    <input v-model="item.customImage" type="text" class="flex-1 h-8 px-2 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" placeholder="Своё фото (пусто = из товара)" />
-                    <label class="h-8 px-2.5 rounded-md bg-zinc-900 text-white font-medium flex items-center cursor-pointer shrink-0">
-                      {{ uploadingField === `feat-${idx}` ? '...' : 'Фото' }}
-                      <input type="file" accept="image/*" class="hidden" @change="handleFileUpload($event, (u) => { item.customImage = u; }, `feat-${idx}`)" />
-                    </label>
-                  </div>
+                  <FileDropField
+                    accept="image/*"
+                    label="Перетащите своё фото товара или выберите"
+                    @uploaded="({ url }) => { clearUploadError(); item.customImage = url; }"
+                    @error="setUploadError"
+                  />
+                  <input v-model="item.customImage" type="text" class="w-full h-8 px-2 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" placeholder="Своё фото (пусто = из товара)" />
                 </div>
               </div>
             </template>
@@ -1012,11 +995,13 @@ function setSelectedIndex(idx) {
                   <div class="flex items-center gap-2">
                     <img :src="resolveAsset(vid.image)" class="w-12 h-8 object-cover rounded border bg-white shrink-0" />
                     <input v-model="vid.image" type="text" class="flex-1 h-8 px-2 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" />
-                    <label class="h-8 px-2.5 rounded-md bg-zinc-900 text-white font-medium flex items-center cursor-pointer shrink-0">
-                      {{ uploadingField === `vid-${idx}` ? '...' : 'Превью' }}
-                      <input type="file" accept="image/*" class="hidden" @change="handleFileUpload($event, (u) => { vid.image = u; }, `vid-${idx}`)" />
-                    </label>
                   </div>
+                  <FileDropField
+                    accept="image/*"
+                    label="Перетащите превью видео или выберите"
+                    @uploaded="({ url }) => { clearUploadError(); vid.image = url; }"
+                    @error="setUploadError"
+                  />
                 </div>
               </div>
             </template>
@@ -1059,13 +1044,13 @@ function setSelectedIndex(idx) {
                   </div>
                   <input v-model="dl.title" type="text" class="w-full h-8 px-2.5 rounded-md border border-zinc-200 bg-white" placeholder="Название" />
                   <input v-model="dl.subtitle" type="text" class="w-full h-8 px-2.5 rounded-md border border-zinc-200 bg-white" placeholder="Подпись (формат)" />
-                  <div class="flex items-center gap-2">
-                    <input v-model="dl.fileUrl" type="text" class="flex-1 h-8 px-2 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" placeholder="URL файла (пусто = форма)" />
-                    <label class="h-8 px-2.5 rounded-md bg-zinc-900 text-white font-medium flex items-center cursor-pointer shrink-0">
-                      {{ uploadingField === `dl-${idx}` ? '...' : 'Файл' }}
-                      <input type="file" class="hidden" @change="handleFileUpload($event, (u) => { dl.fileUrl = u; }, `dl-${idx}`)" />
-                    </label>
-                  </div>
+                  <FileDropField
+                    label="Перетащите файл сюда или выберите"
+                    hint="PDF, APK, ZIP до 512 МБ"
+                    @uploaded="({ url }) => { clearUploadError(); dl.fileUrl = url; }"
+                    @error="setUploadError"
+                  />
+                  <input v-model="dl.fileUrl" type="text" class="w-full h-8 px-2 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" placeholder="URL файла (пусто = форма)" />
                 </div>
               </div>
             </template>
@@ -1252,18 +1237,13 @@ function setSelectedIndex(idx) {
                 </div>
 
                 <div class="p-3 rounded-lg bg-zinc-50 border border-zinc-200 space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium text-zinc-800">Обложка новости</span>
-                    <label class="h-7 px-2.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium flex items-center cursor-pointer">
-                      {{ uploadingField === 'news-cover' ? 'Загрузка...' : 'Загрузить фото' }}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        class="hidden"
-                        @change="handleFileUpload($event, (u) => { currentNewsItem.image = u; }, 'news-cover')"
-                      />
-                    </label>
-                  </div>
+                  <span class="font-medium text-zinc-800 block">Обложка новости</span>
+                  <FileDropField
+                    accept="image/*"
+                    label="Перетащите обложку или выберите фото"
+                    @uploaded="({ url }) => { clearUploadError(); currentNewsItem.image = url; }"
+                    @error="setUploadError"
+                  />
                   <img v-if="currentNewsItem.image" :src="resolveAsset(currentNewsItem.image)" class="w-full h-24 object-cover rounded border bg-white" />
                   <input v-model="currentNewsItem.image" type="text" class="w-full h-8 px-2.5 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" />
                 </div>

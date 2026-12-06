@@ -18,6 +18,7 @@ const isEditMode = ref(false);
 const isPreviewMode = ref(false);
 const activePageKey = ref('homepage');
 const activeTarget = ref(null);
+const pendingPanel = ref('');
 const editorError = ref('');
 const editorNotice = ref('');
 
@@ -193,12 +194,16 @@ export function useCmsEditor() {
       adminToken.value = '';
       return false;
     }
-    if (adminToken.value === stored) return true;
+    if (adminToken.value === stored) {
+      applyPendingPanel();
+      return true;
+    }
     isAuthChecking.value = true;
     try {
       await verifyAdminToken(stored);
       adminToken.value = stored;
       await loadAllAdminStates();
+      applyPendingPanel();
       return true;
     } catch {
       sessionStorage.removeItem(TOKEN_KEY);
@@ -210,9 +215,23 @@ export function useCmsEditor() {
     }
   }
 
+  function applyPendingPanel() {
+    if (!pendingPanel.value || !adminToken.value) return;
+    if (pendingPanel.value === 'pages') {
+      openPanel('__pages');
+    } else if (pendingPanel.value === 'navigation') {
+      openPanel('__navigation');
+    }
+    pendingPanel.value = '';
+  }
+
   function detectEditParam() {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
+    const panelParam = params.get('panel') || '';
+    if (panelParam === 'pages' || panelParam === 'navigation') {
+      pendingPanel.value = panelParam;
+    }
     const hasEditQuery = params.get('edit') === '1' || params.get('edit') === 'true';
     const hasStoredActive = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(ACTIVE_KEY) === '1';
 
@@ -252,6 +271,7 @@ export function useCmsEditor() {
     }
     isEditMode.value = true;
     await loadAllAdminStates();
+    applyPendingPanel();
     setNotice('Вход выполнен');
   }
 
@@ -275,9 +295,9 @@ export function useCmsEditor() {
     }
   }
 
-  async function uploadMedia(file) {
+  async function uploadMedia(file, onProgress = null) {
     if (!adminToken.value) throw new Error('Требуется авторизация');
-    return uploadAdminFile(adminToken.value, file);
+    return uploadAdminFile(adminToken.value, file, onProgress);
   }
 
   function selectTarget(section, index = null, pageKey = activePageKey.value, blockIndex = null) {

@@ -52,11 +52,60 @@ const activeImage = ref(product.value.mainImage);
 const quantity = ref(1);
 
 // Kit options selection
-const includeSoftware = ref(false);
-const includeController = ref(false);
+const selectedAddonIndices = ref([]);
 const selectedVariantId = ref(null);
 
+const kitAddonsList = computed(() => {
+  if (Array.isArray(product.value.kitAddons)) {
+    return product.value.kitAddons;
+  }
+  const list = [];
+  if (product.value.kitOptions?.software) {
+    list.push({
+      id: 'addon-software',
+      name: product.value.kitOptions.software.name,
+      price: Number(product.value.kitOptions.software.price) || 0,
+      index: 0,
+      variantId: product.value.kitOptions.software.variantId || null,
+    });
+  }
+  if (product.value.kitOptions?.controller) {
+    list.push({
+      id: 'addon-controller',
+      name: product.value.kitOptions.controller.name,
+      price: Number(product.value.kitOptions.controller.price) || 0,
+      index: list.length,
+      variantId: product.value.kitOptions.controller.variantId || null,
+    });
+  }
+  return list;
+});
+
+function isAddonSelected(idx) {
+  return selectedAddonIndices.value.includes(idx);
+}
+
+function toggleAddon(idx) {
+  if (isAddonSelected(idx)) {
+    selectedAddonIndices.value = selectedAddonIndices.value.filter((i) => i !== idx);
+  } else {
+    selectedAddonIndices.value = [...selectedAddonIndices.value, idx].sort((a, b) => a - b);
+  }
+}
+
+const selectedMask = computed(() =>
+  selectedAddonIndices.value.reduce((mask, idx) => mask | (1 << idx), 0)
+);
+
+const activeComboVariant = computed(() => {
+  const comboMap = product.value.kitComboVariants || {};
+  return comboMap[selectedMask.value] || null;
+});
+
+const hasAnySelectedAddon = computed(() => selectedAddonIndices.value.length > 0);
+
 const isVariantsMode = computed(() => {
+  if (kitAddonsList.value.length > 0) return false;
   if (product.value.kitMode === 'variants') return true;
   if (product.value.kitMode === 'addons') return false;
   return Boolean(
@@ -84,15 +133,21 @@ const totalPrice = computed(() => {
   if (isVariantsMode.value && activeKitVariant.value) {
     return activeKitVariant.value.price ?? product.value.price ?? 0;
   }
-  if (includeSoftware.value && includeController.value && typeof product.value.kitOptions?.fullPrice === 'number') {
+  if (activeComboVariant.value && typeof activeComboVariant.value.price === 'number') {
+    return activeComboVariant.value.price;
+  }
+  if (
+    kitAddonsList.value.length === 2 &&
+    selectedAddonIndices.value.length === 2 &&
+    typeof product.value.kitOptions?.fullPrice === 'number'
+  ) {
     return product.value.kitOptions.fullPrice;
   }
   let total = product.value.price || 0;
-  if (includeSoftware.value && product.value.kitOptions?.software) {
-    total += product.value.kitOptions.software.price;
-  }
-  if (includeController.value && product.value.kitOptions?.controller) {
-    total += product.value.kitOptions.controller.price;
+  for (const addon of kitAddonsList.value) {
+    if (isAddonSelected(addon.index)) {
+      total += Number(addon.price) || 0;
+    }
   }
   return total;
 });
@@ -114,7 +169,7 @@ const totalOldPrice = computed(() => {
   const baseOld = Number(product.value.oldPrice) || 0;
   const baseCur = Number(product.value.price) || 0;
   if (baseOld > baseCur && baseCur > 0) {
-    if (!includeSoftware.value && !includeController.value) return baseOld;
+    if (!hasAnySelectedAddon.value) return baseOld;
     const addonsDelta = Math.max(0, cur - baseCur);
     return baseOld + addonsDelta;
   }
@@ -126,7 +181,10 @@ const activeDiscountPercent = computed(() => {
 });
 
 const isFullKit = computed(() => {
-  return includeSoftware.value && includeController.value;
+  return (
+    kitAddonsList.value.length >= 2 &&
+    selectedAddonIndices.value.length === kitAddonsList.value.length
+  );
 });
 
 function itemDiscountPercent(item) {
@@ -324,13 +382,8 @@ function handleAddToCart() {
     }
 
     let configuredTitle = product.value.title;
-    const optionsList = [];
-    if (includeSoftware.value && product.value.kitOptions?.software) {
-      optionsList.push(product.value.kitOptions.software.name);
-    }
-    if (includeController.value && product.value.kitOptions?.controller) {
-      optionsList.push(product.value.kitOptions.controller.name);
-    }
+    const selectedAddons = kitAddonsList.value.filter((a) => isAddonSelected(a.index));
+    const optionsList = selectedAddons.map((a) => a.name);
     const bonusText = product.value.kit?.bonusPoleText || product.value.kitOptions?.bonusPole;
     if (isFullKit.value && product.value.kit?.hasBonusPole && bonusText) {
       optionsList.push(bonusText);
@@ -339,15 +392,29 @@ function handleAddToCart() {
       configuredTitle += ` [${optionsList.join(', ')}]`;
     }
 
-    const configuration = includeSoftware.value && includeController.value
-      ? 'full' : includeSoftware.value ? 'software' : includeController.value ? 'controller' : 'base';
-    const resolvedVariantId = configuration === 'full'
-      ? product.value.kitOptions?.fullVariantId
-      : configuration === 'software'
-        ? product.value.kitOptions?.software?.variantId
-        : configuration === 'controller'
-          ? product.value.kitOptions?.controller?.variantId
-          : product.value.baseVariantId;
+    const mask = selectedMask.value;
+    const configuration =
+      mask === 0
+        ? 'base'
+        : selectedAddons.length === 2 &&
+            product.value.kitOptions?.software &&
+            product.value.kitOptions?.controller
+          ? 'full'
+          : mask === 1 && product.value.kitOptions?.software
+            ? 'software'
+            : mask === 2 && product.value.kitOptions?.controller
+              ? 'controller'
+              : `mask-${mask}`;
+
+    const resolvedVariantId =
+      activeComboVariant.value?.variantId ||
+      (configuration === 'full'
+        ? product.value.kitOptions?.fullVariantId
+        : configuration === 'software'
+          ? product.value.kitOptions?.software?.variantId
+          : configuration === 'controller'
+            ? product.value.kitOptions?.controller?.variantId
+            : product.value.baseVariantId);
     window.addToCart({
       id: `${product.value.slug}:${configuration}`,
       variantId: resolvedVariantId || null,
@@ -373,8 +440,7 @@ watch(
     if (found) {
       activeImage.value = found.mainImage;
       quantity.value = 1;
-      includeSoftware.value = false;
-      includeController.value = false;
+      selectedAddonIndices.value = [];
       selectedVariantId.value = found.kitVariants?.[0]?.id || null;
       if (found.slug && route.params.slug !== found.slug) {
         router.replace({
@@ -562,7 +628,7 @@ watch(
               >
                 -{{ activeDiscountPercent }}%
               </span>
-              <span v-if="!isVariantsMode && (includeSoftware || includeController)" class="text-xs text-neutral-muted">
+              <span v-if="!isVariantsMode && hasAnySelectedAddon" class="text-xs text-neutral-muted">
                 (базовая: {{ formatRub(product.price) }})
               </span>
             </div>
@@ -609,53 +675,37 @@ watch(
               </div>
             </div>
 
-            <div v-else-if="product.kitOptions && (product.kitOptions.software || product.kitOptions.controller)" class="space-y-2 pt-1 pb-1">
+            <div v-else-if="kitAddonsList.length > 0" class="space-y-2 pt-1 pb-1">
               <div class="text-xs font-semibold text-neutral-dark">
                 Комплектация:
               </div>
 
               <div class="space-y-1.5">
-                <!-- Опция 1: ПО -->
-                <label 
-                  v-if="product.kitOptions.software"
+                <label
+                  v-for="addon in kitAddonsList"
+                  :key="addon.id || addon.index"
                   :class="[
                     'flex items-center justify-between px-3 py-2 rounded-lg border text-xs cursor-pointer transition',
-                    includeSoftware ? 'border-brand bg-brand/5 text-neutral-dark font-medium' : 'border-neutral-border hover:border-neutral-muted bg-white text-neutral-dark'
+                    isAddonSelected(addon.index)
+                      ? 'border-brand bg-brand/5 text-neutral-dark font-medium'
+                      : 'border-neutral-border hover:border-neutral-muted bg-white text-neutral-dark'
                   ]"
                 >
-                  <span class="flex items-center gap-2">
-                    <input 
-                      type="checkbox" 
-                      v-model="includeSoftware" 
-                      class="w-3.5 h-3.5 rounded text-brand focus:ring-0 accent-[#016C8A] cursor-pointer shrink-0" 
+                  <span class="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      :checked="isAddonSelected(addon.index)"
+                      @change="toggleAddon(addon.index)"
+                      class="w-3.5 h-3.5 rounded text-brand focus:ring-0 accent-[#016C8A] cursor-pointer shrink-0"
                     />
-                    <span>{{ product.kitOptions.software.name }}</span>
+                    <span class="truncate">{{ addon.name }}</span>
                   </span>
-                  <span class="text-neutral-muted shrink-0 pl-2 font-semibold">+{{ formatRub(product.kitOptions.software.price) }}</span>
-                </label>
-
-                <!-- Опция 2: Контроллер -->
-                <label 
-                  v-if="product.kitOptions.controller"
-                  :class="[
-                    'flex items-center justify-between px-3 py-2 rounded-lg border text-xs cursor-pointer transition',
-                    includeController ? 'border-brand bg-brand/5 text-neutral-dark font-medium' : 'border-neutral-border hover:border-neutral-muted bg-white text-neutral-dark'
-                  ]"
-                >
-                  <span class="flex items-center gap-2">
-                    <input 
-                      type="checkbox" 
-                      v-model="includeController" 
-                      class="w-3.5 h-3.5 rounded text-brand focus:ring-0 accent-[#016C8A] cursor-pointer shrink-0" 
-                    />
-                    <span>{{ product.kitOptions.controller.name }}</span>
-                  </span>
-                  <span class="text-neutral-muted shrink-0 pl-2 font-semibold">+{{ formatRub(product.kitOptions.controller.price) }}</span>
+                  <span class="text-neutral-muted shrink-0 pl-2 font-semibold">+{{ formatRub(addon.price) }}</span>
                 </label>
               </div>
 
               <!-- Бонусный подарок при покупке полного комплекта -->
-              <div v-if="product.kit?.hasBonusPole || product.kitOptions?.bonusPole" class="text-[12px] pt-0.5 leading-snug">
+              <div v-if="kitAddonsList.length >= 2 && (product.kit?.hasBonusPole || product.kitOptions?.bonusPole)" class="text-[12px] pt-0.5 leading-snug">
                 <span v-if="isFullKit" class="text-brand font-medium inline-flex items-center gap-1.5 lg:whitespace-nowrap">
                   <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm-8 4h16v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9zm-1-4h18a1 1 0 011 1v3H2V9a1 1 0 011-1z"/>
@@ -666,7 +716,7 @@ watch(
                   <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm-8 4h16v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9zm-1-4h18a1 1 0 011 1v3H2V9a1 1 0 011-1z"/>
                   </svg>
-                  <span>В комплекте (ПО + контроллер): {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'карбоновая веха 2.2 м в подарок' }}</span>
+                  <span>В комплекте (при выборе всех опций): {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'карбоновая веха 2.2 м в подарок' }}</span>
                 </span>
               </div>
             </div>

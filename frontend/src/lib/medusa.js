@@ -223,6 +223,8 @@ function applyRemoteToItem(item, remote, isNewProduct) {
 
   if (kitCfg?.mode === 'variants') {
     item.kitMode = 'variants';
+    item.kitAddons = [];
+    item.kitComboVariants = {};
     const orderMap = new Map();
     if (Array.isArray(kitCfg.variants)) {
       kitCfg.variants.forEach((kv, i) => {
@@ -244,9 +246,54 @@ function applyRemoteToItem(item, remote, isNewProduct) {
     item.kitMode = 'addons';
     item.kitVariants = [];
     const basePrice = typeof amount === 'number' ? amount : (item.price || 0);
+    const kitMasks = meta.kit_masks && typeof meta.kit_masks === 'object' ? meta.kit_masks : {};
+    const comboMap = {};
+    variants.forEach((v) => {
+      const sku = String(v.sku || '');
+      const amt = typeof variantPrice(v) === 'number' ? variantPrice(v) : basePrice;
+      let mask = kitMasks[sku];
+      if (mask === undefined) {
+        if (sku.endsWith('-base')) mask = 0;
+        else if (sku.endsWith('-software')) mask = 1;
+        else if (sku.endsWith('-controller')) mask = 2;
+        else if (sku.endsWith('-full')) mask = 3;
+      }
+      if (typeof mask === 'number') {
+        comboMap[mask] = { variantId: v.id, sku, title: v.title || 'Базовая', price: amt };
+      }
+    });
+    item.kitComboVariants = comboMap;
+
     const softwareVar = variants.find((v) => v.sku?.endsWith('-software'));
     const controllerVar = variants.find((v) => v.sku?.endsWith('-controller'));
     const fullVar = variants.find((v) => v.sku?.endsWith('-full'));
+
+    const rawAddons = Array.isArray(kitCfg.addons)
+      ? kitCfg.addons
+      : [
+          ...(kitCfg.software?.enabled && kitCfg.software?.name
+            ? [{ id: 'addon-software', name: kitCfg.software.name, price: kitCfg.software.price }]
+            : []),
+          ...(kitCfg.controller?.enabled && kitCfg.controller?.name
+            ? [{ id: 'addon-controller', name: kitCfg.controller.name, price: kitCfg.controller.price }]
+            : []),
+        ];
+
+    item.kitAddons = rawAddons
+      .filter((a) => a && a.name)
+      .map((a, idx) => {
+        const mask = 1 << idx;
+        const matchedCombo = comboMap[mask];
+        const deltaPrice = matchedCombo
+          ? Math.max(0, matchedCombo.price - basePrice)
+          : Math.max(0, Math.round(Number(a.price) || 0));
+        return {
+          id: String(a.id || `addon-${idx + 1}`),
+          name: String(a.name).trim(),
+          price: deltaPrice,
+          index: idx,
+        };
+      });
 
     const swPrice = softwareVar && typeof variantPrice(softwareVar) === 'number'
       ? Math.max(0, variantPrice(softwareVar) - basePrice)
@@ -264,7 +311,7 @@ function applyRemoteToItem(item, remote, isNewProduct) {
       controller: kitCfg.controller?.name && controllerVar && ctrlPrice !== null
         ? { name: kitCfg.controller.name, price: ctrlPrice, variantId: controllerVar.id }
         : null,
-      fullPrice: fullVar && typeof variantPrice(fullVar) === 'number' ? variantPrice(fullVar) : undefined,
+      fullPrice: fullVar && typeof variantPrice(fullVar) === 'number' ? variantPrice(fullVar) : (typeof kitCfg.fullPrice === 'number' ? kitCfg.fullPrice : undefined),
       fullVariantId: fullVar?.id || null,
       bonusPole: hasBonusPole ? bonusText : null,
     };
@@ -279,6 +326,8 @@ function applyRemoteToItem(item, remote, isNewProduct) {
     if (variants.length > 1 && (!hasOnlyLegacySkus || (!item.kitOptions?.software && !item.kitOptions?.controller))) {
       item.kitMode = 'variants';
       item.kitVariants = item.medusaVariants;
+      item.kitAddons = [];
+      item.kitComboVariants = {};
     } else if (item.kitOptions && (item.kitOptions.software || item.kitOptions.controller)) {
       item.kitMode = 'addons';
       item.kitVariants = [];
@@ -305,9 +354,21 @@ function applyRemoteToItem(item, remote, isNewProduct) {
         item.kitOptions.fullPrice = variantPrice(full);
         item.kitOptions.fullVariantId = full.id;
       }
+      item.kitAddons = [
+        ...(item.kitOptions.software ? [{ id: 'addon-software', name: item.kitOptions.software.name, price: item.kitOptions.software.price, index: 0 }] : []),
+        ...(item.kitOptions.controller ? [{ id: 'addon-controller', name: item.kitOptions.controller.name, price: item.kitOptions.controller.price, index: item.kitOptions.software ? 1 : 0 }] : []),
+      ];
+      item.kitComboVariants = {
+        ...(base ? { 0: { variantId: base.id, sku: base.sku, title: base.title, price: amount ?? item.price } } : {}),
+        ...(software ? { 1: { variantId: software.id, sku: software.sku, title: software.title, price: variantPrice(software) } } : {}),
+        ...(controller ? { [item.kitOptions.software ? 2 : 1]: { variantId: controller.id, sku: controller.sku, title: controller.title, price: variantPrice(controller) } } : {}),
+        ...(full ? { 3: { variantId: full.id, sku: full.sku, title: full.title, price: variantPrice(full) } } : {}),
+      };
     } else {
       item.kitMode = 'variants';
       item.kitVariants = item.medusaVariants;
+      item.kitAddons = [];
+      item.kitComboVariants = {};
     }
   }
 
@@ -504,18 +565,53 @@ export async function rollbackAdminHomepage(token, version) {
   return rollbackAdminCms(token, 'homepage', version);
 }
 
-export async function uploadAdminFile(token, file) {
-  const form = new FormData();
-  form.append('files', file, file.name);
-  const res = await adminRequest('/admin/uploads', token, {
-    method: 'POST',
-    body: form,
+export function uploadAdminFile(token, file, onProgress = null) {
+  if (!token) return Promise.reject(new Error('Требуется вход администратора'));
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append('files', file, file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${apiUrl}/admin/apeks-uploads`, true);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    if (xhr.upload && typeof onProgress === 'function') {
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      let body = {};
+      try {
+        body = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        body = {};
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const err = new Error(body.message || `Ошибка загрузки файла (${xhr.status})`);
+        err.status = xhr.status;
+        reject(err);
+        return;
+      }
+      const uploaded = body.files?.[0];
+      if (!uploaded?.url) {
+        reject(new Error('Сервер не вернул ссылку на загруженный файл'));
+        return;
+      }
+      if (typeof onProgress === 'function') onProgress(100);
+      resolve(normalizeMediaUrl(uploaded.url));
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Сетевая ошибка при отправке файла (проверьте размер файла или соединение)'));
+    };
+    xhr.ontimeout = () => {
+      reject(new Error('Превышено время ожидания загрузки файла'));
+    };
+    xhr.send(form);
   });
-  const uploaded = res.files?.[0];
-  if (!uploaded?.url) {
-    throw new Error('Сервер не вернул ссылку на загруженный файл');
-  }
-  return normalizeMediaUrl(uploaded.url);
 }
 
 const productsByTitleLength = () => [...products].sort(

@@ -30,6 +30,7 @@ const {
   showOverlays,
   activeTarget,
   selectTarget,
+  openPanel,
 } = usePages();
 
 const routeSlug = computed(() =>
@@ -45,11 +46,6 @@ const isTemplateRoute = computed(
 const matchedCustomPage = computed(() => {
   if (!routeSlug.value) return null;
   return findPageBySlug(routeSlug.value, showOverlays.value);
-});
-
-const activePageIndex = computed(() => {
-  if (!matchedCustomPage.value) return -1;
-  return customPages.value.findIndex((p) => p.id === matchedCustomPage.value.id);
 });
 
 const defaultPage = {
@@ -106,6 +102,11 @@ const activePage = computed(() => {
   return null;
 });
 
+const activePageIndex = computed(() => {
+  if (!activePage.value?.id) return -1;
+  return customPages.value.findIndex((p) => p.id === activePage.value.id);
+});
+
 watch(
   [() => routeSlug.value, () => isPagesLoaded.value, () => matchedCustomPage.value, () => showOverlays.value],
   ([slug, loaded, found, overlays]) => {
@@ -155,9 +156,8 @@ function hasHtmlMarkup(text) {
 
 function selectPageBlock(blockIndex = null) {
   if (!showOverlays.value) return;
-  const pageIdx = activePageIndex.value >= 0 ? activePageIndex.value : 0;
-  if (customPages.value[pageIdx]) {
-    selectTarget('pageBlock', pageIdx, 'pages', blockIndex);
+  if (activePageIndex.value >= 0 && customPages.value[activePageIndex.value]) {
+    selectTarget('pageBlock', activePageIndex.value, 'pages', blockIndex);
   }
 }
 
@@ -217,11 +217,64 @@ function addBlockToActivePage(blockType) {
     <div v-else-if="!activePage && showOverlays" class="max-w-4xl mx-auto px-4 sm:px-8 py-16 text-center space-y-3">
       <h1 class="text-xl font-bold text-neutral-dark">Страница ещё не создана</h1>
       <p class="text-sm text-neutral-muted">
-        Откройте «Страницы» в верхней панели редактора, чтобы создать страницу по этой ссылке.
+        Откройте «Страницы сайта» в верхней панели редактора, чтобы создать страницу по этой ссылке.
       </p>
+      <button
+        type="button"
+        @click="openPanel('__pages')"
+        class="inline-flex items-center px-4 py-2 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer"
+      >
+        Открыть список страниц
+      </button>
     </div>
 
     <template v-else-if="activePage">
+      <div
+        v-if="showOverlays && activePage.id === 'default-preview'"
+        class="max-w-7xl mx-auto px-4 sm:px-8 pt-6"
+      >
+        <div class="p-4 rounded-lg border border-amber-200 bg-amber-50 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-amber-900">
+            <span class="font-semibold">Созданных страниц пока нет — ниже показан пример структуры.</span>
+            Чтобы создать и редактировать свою страницу, нажмите «Создать страницу».
+          </div>
+          <button
+            type="button"
+            @click="openPanel('__pages')"
+            class="px-3.5 py-2 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer shrink-0"
+          >
+            + Создать страницу
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-else-if="showOverlays && isTemplateRoute && activePageIndex >= 0"
+        class="max-w-7xl mx-auto px-4 sm:px-8 pt-6"
+      >
+        <div class="px-4 py-2.5 rounded-lg border border-zinc-200 bg-zinc-50 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs text-zinc-700">
+            Открыта для редактирования страница: <span class="font-semibold text-zinc-900">{{ activePage.title }}</span>
+            <span class="text-zinc-500 ml-1">(/{{ activePage.slug }})</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              @click="selectPageBlock(null)"
+              class="px-3 py-1.5 rounded-md border border-zinc-300 bg-white hover:bg-zinc-100 text-xs font-medium text-zinc-900 cursor-pointer"
+            >
+              Настройки страницы
+            </button>
+            <button
+              type="button"
+              @click="openPanel('__pages')"
+              class="px-3 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium cursor-pointer"
+            >
+              Все страницы и создание новой
+            </button>
+          </div>
+        </div>
+      </div>
       <div class="max-w-7xl mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-3 bg-white">
         <nav class="flex items-center gap-2 text-xs text-neutral-muted flex-wrap">
           <router-link to="/" class="hover:text-brand transition flex items-center gap-1">

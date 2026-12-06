@@ -9,6 +9,7 @@ import { useVideosCms } from '../../composables/useVideosCms.js';
 import { resolveAsset } from '../../utils/assets.js';
 import { isReservedPageSlug, slugifyPageName } from '../../utils/sanitize.js';
 import LinkTargetPicker from './LinkTargetPicker.vue';
+import FileDropField from './FileDropField.vue';
 
 const router = useRouter();
 
@@ -20,7 +21,6 @@ const {
   activeTarget,
   selectTarget,
   openPanel,
-  uploadMedia,
   setNotice,
 } = usePages();
 
@@ -34,7 +34,6 @@ const newPageSlug = ref('');
 const newPageSlugManual = ref(false);
 const pageSlugError = ref('');
 
-const uploadingKey = ref('');
 const localError = ref('');
 
 const activeSection = computed(() => activeTarget.value?.section || '');
@@ -204,20 +203,21 @@ function guessFormatFromFile(file) {
   return ext && ext.length <= 6 ? ext : 'FILE';
 }
 
-async function handleUpload(event, key, onDone) {
-  const file = event.target?.files?.[0];
-  if (!file) return;
-  uploadingKey.value = key;
+function applyDownloadedBlockFile(fl, { url, file }) {
   localError.value = '';
-  try {
-    const url = await uploadMedia(file);
-    onDone(url, file);
-  } catch (err) {
-    localError.value = err?.message || 'Не удалось загрузить файл';
-  } finally {
-    uploadingKey.value = '';
-    if (event.target) event.target.value = '';
-  }
+  fl.url = url;
+  fl.filename = file.name;
+  if (!fl.name || fl.name === 'Файл' || fl.name === 'Документ') fl.name = file.name;
+  fl.format = guessFormatFromFile(file);
+  fl.size = formatBytesHuman(file.size);
+}
+
+function applyInstructionFile(inst, { url, file }) {
+  localError.value = '';
+  inst.downloadUrl = url;
+  inst.fileName = file.name;
+  inst.fileType = guessFormatFromFile(file);
+  inst.fileSize = formatBytesHuman(file.size);
 }
 
 function addBlockToCurrentPage(type) {
@@ -567,13 +567,13 @@ const blockTypeLabels = {
 
             <template v-else-if="blk.type === 'image'">
               <img v-if="blk.src" :src="resolveAsset(blk.src)" class="w-full h-24 object-cover rounded border border-zinc-200 bg-zinc-50" />
-              <div class="flex items-center gap-2">
-                <input v-model="blk.src" type="text" placeholder="assets/... или /static/..." class="flex-1 h-8 px-2.5 rounded-md border border-zinc-200 font-mono text-[11px]" />
-                <label class="h-8 px-3 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium flex items-center cursor-pointer shrink-0">
-                  {{ uploadingKey === `pg-img-${bIdx}` ? '...' : 'Фото' }}
-                  <input type="file" accept="image/*" class="hidden" @change="handleUpload($event, `pg-img-${bIdx}`, (u) => { blk.src = u; })" />
-                </label>
-              </div>
+              <FileDropField
+                accept="image/*"
+                label="Перетащите фото или выберите"
+                @uploaded="({ url }) => { localError = ''; blk.src = url; }"
+                @error="(msg) => { localError = msg; }"
+              />
+              <input v-model="blk.src" type="text" placeholder="assets/... или /static/..." class="w-full h-8 px-2.5 rounded-md border border-zinc-200 font-mono text-[11px]" />
               <input v-model="blk.caption" type="text" placeholder="Подпись под изображением" class="w-full h-8 px-2.5 rounded-md border border-zinc-200" />
             </template>
 
@@ -585,13 +585,13 @@ const blockTypeLabels = {
                   <button type="button" @click="blk.items.splice(pIdx, 1)" class="text-rose-600 cursor-pointer">✕</button>
                 </div>
                 <img v-if="ph.src" :src="resolveAsset(ph.src)" class="w-full h-20 object-cover rounded border bg-white" />
-                <div class="flex items-center gap-1.5">
-                  <input v-model="ph.src" type="text" placeholder="URL фото" class="flex-1 h-8 px-2 rounded border border-zinc-200 bg-white font-mono text-[11px]" />
-                  <label class="h-8 px-2.5 rounded bg-zinc-900 text-white font-medium flex items-center cursor-pointer shrink-0">
-                    {{ uploadingKey === `gal-${bIdx}-${pIdx}` ? '...' : 'Фото' }}
-                    <input type="file" accept="image/*" class="hidden" @change="handleUpload($event, `gal-${bIdx}-${pIdx}`, (u) => { ph.src = u; })" />
-                  </label>
-                </div>
+                <FileDropField
+                  accept="image/*"
+                  label="Перетащите фото или выберите"
+                  @uploaded="({ url }) => { localError = ''; ph.src = url; }"
+                  @error="(msg) => { localError = msg; }"
+                />
+                <input v-model="ph.src" type="text" placeholder="URL фото" class="w-full h-8 px-2 rounded border border-zinc-200 bg-white font-mono text-[11px]" />
                 <input v-model="ph.caption" type="text" placeholder="Подпись" class="w-full h-8 px-2 rounded border border-zinc-200 bg-white" />
               </div>
               <button
@@ -616,17 +616,13 @@ const blockTypeLabels = {
                   <input v-model="fl.format" type="text" placeholder="PDF / ZIP" class="h-8 px-2 rounded border border-zinc-200 bg-white" />
                   <input v-model="fl.size" type="text" placeholder="2.4 МБ" class="h-8 px-2 rounded border border-zinc-200 bg-white" />
                 </div>
-                <div class="flex items-center gap-1.5">
-                  <input v-model="fl.url" type="text" placeholder="URL файла" class="flex-1 h-8 px-2 rounded border border-zinc-200 bg-white font-mono text-[11px]" />
-                  <label class="h-8 px-2.5 rounded bg-zinc-900 text-white font-medium flex items-center cursor-pointer shrink-0">
-                    {{ uploadingKey === `file-${bIdx}-${fIdx}` ? '...' : 'Загрузить' }}
-                    <input
-                      type="file"
-                      class="hidden"
-                      @change="handleUpload($event, `file-${bIdx}-${fIdx}`, (u, raw) => { fl.url = u; fl.filename = raw.name; if (!fl.name || fl.name === 'Файл') fl.name = raw.name; fl.format = guessFormatFromFile(raw); fl.size = formatBytesHuman(raw.size); })"
-                    />
-                  </label>
-                </div>
+                <FileDropField
+                  label="Перетащите файл сюда или выберите"
+                  hint="PDF, APK, DOCX, ZIP до 512 МБ"
+                  @uploaded="(payload) => applyDownloadedBlockFile(fl, payload)"
+                  @error="(msg) => { localError = msg; }"
+                />
+                <input v-model="fl.url" type="text" placeholder="URL файла" class="w-full h-8 px-2 rounded border border-zinc-200 bg-white font-mono text-[11px]" />
               </div>
               <button
                 type="button"
@@ -699,17 +695,13 @@ const blockTypeLabels = {
           </div>
         </div>
         <div class="p-3 rounded-lg border border-zinc-200 bg-zinc-50 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="font-medium text-zinc-800">Файл для скачивания</span>
-            <label class="h-7 px-2.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium flex items-center cursor-pointer">
-              {{ uploadingKey === 'inst-file' ? 'Загрузка...' : 'Загрузить файл' }}
-              <input
-                type="file"
-                class="hidden"
-                @change="handleUpload($event, 'inst-file', (u, raw) => { currentInstruction.downloadUrl = u; currentInstruction.fileName = raw.name; currentInstruction.fileType = guessFormatFromFile(raw); currentInstruction.fileSize = formatBytesHuman(raw.size); })"
-              />
-            </label>
-          </div>
+          <span class="font-medium text-zinc-800 block">Файл для скачивания</span>
+          <FileDropField
+            label="Перетащите файл сюда или выберите"
+            hint="APK, PDF, ZIP, документация до 512 МБ"
+            @uploaded="(payload) => applyInstructionFile(currentInstruction, payload)"
+            @error="(msg) => { localError = msg; }"
+          />
           <input v-model="currentInstruction.fileName" type="text" placeholder="Имя файла при скачивании" class="w-full h-8 px-2.5 rounded-md border border-zinc-200 bg-white" />
           <input v-model="currentInstruction.downloadUrl" type="text" placeholder="URL файла" class="w-full h-8 px-2.5 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" />
         </div>
@@ -834,14 +826,14 @@ const blockTypeLabels = {
           <input v-model="currentVideo.videoUrl" type="text" placeholder="https://rutube.ru/play/embed/..." class="w-full h-8 px-2.5 rounded-md border border-zinc-200 font-mono text-[11px]" />
         </div>
         <div class="p-3 rounded-lg border border-zinc-200 bg-zinc-50 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="font-medium text-zinc-800">Обложка видео</span>
-            <label class="h-7 px-2.5 rounded-md bg-zinc-900 hover:bg-zinc-800 text-white font-medium flex items-center cursor-pointer">
-              {{ uploadingKey === 'vid-poster' ? 'Загрузка...' : 'Загрузить фото' }}
-              <input type="file" accept="image/*" class="hidden" @change="handleUpload($event, 'vid-poster', (u) => { currentVideo.image = u; })" />
-            </label>
-          </div>
+          <span class="font-medium text-zinc-800 block">Обложка видео</span>
           <img v-if="currentVideo.image" :src="resolveAsset(currentVideo.image)" class="w-full h-24 object-cover rounded border bg-white" />
+          <FileDropField
+            accept="image/*"
+            label="Перетащите обложку или выберите фото"
+            @uploaded="({ url }) => { localError = ''; currentVideo.image = url; }"
+            @error="(msg) => { localError = msg; }"
+          />
           <input v-model="currentVideo.image" type="text" class="w-full h-8 px-2.5 rounded-md border border-zinc-200 bg-white font-mono text-[11px]" />
         </div>
       </div>
