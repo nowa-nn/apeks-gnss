@@ -38,9 +38,22 @@ const uploadMiddleware = multer({
 }).array("files", 20)
 
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  const uploadTimeoutMs = 30 * 60 * 1000
+  req.setTimeout(uploadTimeoutMs)
+  const rawServer = (req as any).socket?.server
+  if (rawServer && typeof rawServer.requestTimeout === "number" && rawServer.requestTimeout > 0 && rawServer.requestTimeout < uploadTimeoutMs) {
+    rawServer.requestTimeout = uploadTimeoutMs
+  }
+
   await new Promise<void>((resolve) => {
     uploadMiddleware(req as any, res as any, (err: any) => {
       if (err) {
+        const partial = Array.isArray((req as any).files) ? (req as any).files : []
+        for (const f of partial) {
+          if (f?.path) {
+            fs.promises.unlink(f.path).catch(() => {})
+          }
+        }
         const message =
           err?.code === "LIMIT_FILE_SIZE"
             ? "Файл превышает максимально допустимый размер (512 МБ)"
