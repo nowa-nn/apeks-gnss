@@ -393,9 +393,9 @@ function applyRemoteToItem(item, remote, isNewProduct) {
   }
 
   // Specs
-  if (Array.isArray(meta.specs)) {
+  if (Array.isArray(meta.specs) && meta.specs.length > 0) {
     item.specs = meta.specs;
-  } else if (isNewProduct) {
+  } else if (isNewProduct && !Array.isArray(item.specs)) {
     item.specs = [];
   }
 
@@ -434,12 +434,13 @@ export async function syncCatalog() {
 
       for (const remote of medusaProducts) {
         const remoteSlugMeta = remote.metadata?.apeks_slug;
-        const existing = products.find(
-          (item) =>
-            (remoteSlugMeta && item.slug === remoteSlugMeta) ||
-            item.slug.replaceAll('_', '-') === remote.handle ||
-            item.slug === remote.handle
-        );
+        const existing =
+          products.find(
+            (item) =>
+              item.slug.replaceAll('_', '-') === remote.handle ||
+              item.slug === remote.handle
+          ) ||
+          products.find((item) => remoteSlugMeta && item.slug === remoteSlugMeta);
         if (existing) {
           matchedHandles.add(existing.slug);
           applyRemoteToItem(existing, remote, false);
