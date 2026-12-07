@@ -484,7 +484,7 @@ export async function syncCatalog() {
 
       // Remove items no longer published in Medusa when Medusa catalog was returned
       for (let i = products.length - 1; i >= 0; i -= 1) {
-        if (!matchedHandles.has(products[i].slug)) {
+        if (!matchedHandles.has(products[i].slug) && !products[i].preserveWhenMissingFromMedusa) {
           products.splice(i, 1);
         }
       }
