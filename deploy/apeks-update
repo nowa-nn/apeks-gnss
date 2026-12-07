@@ -44,6 +44,7 @@ if [[ "$current" != "$releases/$sha" ]]; then
   install -m 644 "$candidate/deploy/apeks-cert-renew.timer" /etc/systemd/system/apeks-cert-renew.timer
   install -m 755 "$candidate/deploy/apeks-update" /usr/local/sbin/apeks-update
   systemctl daemon-reload
+  systemctl enable apeks-medusa.service apeks-update.timer apeks-cert-renew.timer
   ln -sfn "$candidate" /opt/apeks/current
   systemctl restart apeks-medusa.service
   systemctl is-active --quiet apeks-medusa.service
@@ -79,4 +80,8 @@ if [[ "$current_front" != "$front_releases/$front_sha" ]]; then
     [[ "$rel" == "$front_releases/$front_sha" || "$rel" == "$current_front" ]] && continue
     rm -rf -- "$rel"
   done
+fi
+
+if ! systemctl is-active --quiet apeks-medusa.service; then
+  systemctl enable --now apeks-medusa.service
 fi
