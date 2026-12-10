@@ -181,10 +181,8 @@ const activeDiscountPercent = computed(() => {
 });
 
 const isFullKit = computed(() => {
-  return (
-    kitAddonsList.value.length >= 2 &&
-    selectedAddonIndices.value.length === kitAddonsList.value.length
-  );
+  if (kitAddonsList.value.length === 0) return true;
+  return selectedAddonIndices.value.length === kitAddonsList.value.length;
 });
 
 function itemDiscountPercent(item) {
@@ -705,20 +703,29 @@ watch(
               </div>
 
               <!-- Бонусный подарок при покупке полного комплекта -->
-              <div v-if="kitAddonsList.length >= 2 && (product.kit?.hasBonusPole || product.kitOptions?.bonusPole)" class="text-[12px] pt-0.5 leading-snug">
+              <div v-if="product.kit?.hasBonusPole || product.kitOptions?.bonusPole" class="text-[12px] pt-0.5 leading-snug">
                 <span v-if="isFullKit" class="text-brand font-medium inline-flex items-center gap-1.5 lg:whitespace-nowrap">
                   <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm-8 4h16v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9zm-1-4h18a1 1 0 011 1v3H2V9a1 1 0 011-1z"/>
                   </svg>
-                  <span>✓ В комплекте: {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'карбоновая веха 2.2 м в подарок' }}</span>
+                  <span>✓ В комплекте: {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'Карбоновая веха 2.2 м в подарок' }}</span>
                 </span>
                 <span v-else class="text-neutral-muted inline-flex items-center gap-1.5 lg:whitespace-nowrap">
                   <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm-8 4h16v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9zm-1-4h18a1 1 0 011 1v3H2V9a1 1 0 011-1z"/>
                   </svg>
-                  <span>В комплекте (при выборе всех опций): {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'карбоновая веха 2.2 м в подарок' }}</span>
+                  <span>В комплекте (при выборе всех опций): {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'Карбоновая веха 2.2 м в подарок' }}</span>
                 </span>
               </div>
+            </div>
+
+            <div v-else-if="!isVariantsMode && (product.kit?.hasBonusPole || product.kitOptions?.bonusPole)" class="pt-1 pb-1 text-[12px] leading-snug">
+              <span class="text-brand font-medium inline-flex items-center gap-1.5 lg:whitespace-nowrap">
+                <svg class="w-3.5 h-3.5 text-brand shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm-8 4h16v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9zm-1-4h18a1 1 0 011 1v3H2V9a1 1 0 011-1z"/>
+                </svg>
+                <span>✓ В комплекте: {{ product.kit?.bonusPoleText || product.kitOptions?.bonusPole || 'Карбоновая веха 2.2 м в подарок' }}</span>
+              </span>
             </div>
 
             <!-- Stepper & Кнопка «В корзину» (Строго под описанием) -->

@@ -301,8 +301,10 @@ function applyRemoteToItem(item, remote, isNewProduct) {
     const ctrlPrice = controllerVar && typeof variantPrice(controllerVar) === 'number'
       ? Math.max(0, variantPrice(controllerVar) - basePrice)
       : (typeof kitCfg.controller?.price === 'number' ? kitCfg.controller.price : null);
-    const hasBonusPole = Boolean(kitCfg.hasBonusPole);
-    const bonusText = kitCfg.bonusPoleText || 'карбоновая веха 2.2 м в подарок';
+    const hasBonusPole = kitCfg.hasBonusPole !== undefined
+      ? Boolean(kitCfg.hasBonusPole)
+      : Boolean(item.kit?.hasBonusPole || item.kitOptions?.bonusPole);
+    const bonusText = kitCfg.bonusPoleText || item.kit?.bonusPoleText || item.kitOptions?.bonusPole || 'Карбоновая веха 2.2 м в подарок';
 
     item.kitOptions = {
       software: kitCfg.software?.name && softwareVar && swPrice !== null

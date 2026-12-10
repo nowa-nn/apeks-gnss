@@ -172,4 +172,13 @@ router.beforeEach((to, from, next) => {
   next();
 });
 
+router.afterEach((to, from) => {
+  if (typeof window !== 'undefined' && typeof window.ym === 'function' && from.matched.length > 0 && to.fullPath !== from.fullPath) {
+    const prevUrl = window.location.origin + from.fullPath;
+    window.ym(114931120, 'hit', window.location.origin + to.fullPath, {
+      referer: prevUrl,
+    });
+  }
+});
+
 export default router;
