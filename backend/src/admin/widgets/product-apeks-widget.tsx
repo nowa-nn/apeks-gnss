@@ -58,7 +58,7 @@ const ProductApeksWidget = ({ data }: ProductWidgetProps) => {
     return (
       <Container className="p-6">
         <Heading level="h2">Настройки витрины APEKS</Heading>
-        <Text size="small" className="text-ui-fg-subtle mt-1">Загрузка скидок, комплектаций, брошюры и преимуществ...</Text>
+        <Text size="small" className="text-ui-fg-subtle mt-1">Загрузка скидок, комплектаций, характеристик, брошюры и преимуществ...</Text>
       </Container>
     )
   }
@@ -77,6 +77,11 @@ const ProductApeksWidget = ({ data }: ProductWidgetProps) => {
         showCoreFields={false}
         onCategoriesRefresh={loadWidget}
         onSaved={(saved) => setProductState(saved)}
+        onCopied={(copied) => {
+          if (copied.id) {
+            window.location.href = `/app/products/${copied.id}`
+          }
+        }}
       />
     </div>
   )

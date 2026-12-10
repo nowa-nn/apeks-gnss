@@ -10,7 +10,7 @@ front_releases='/var/www/apeks-releases'
 mkdir -p "$releases" "$front_releases"
 install -d -o apeks -g apeks -m 755 /var/lib/apeks
 install -d -o apeks -g apeks -m 755 /var/lib/apeks/uploads
-install -d -o apeks -g apeks -m 700 /var/lib/apeks/private-uploads
+install -d -o apeks -g www-data -m 750 /var/lib/apeks/private-uploads
 
 sha="$(git ls-remote "$repo" refs/heads/backend | cut -f1)"
 test -n "$sha"

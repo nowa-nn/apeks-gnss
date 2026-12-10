@@ -100,6 +100,16 @@ const QuickProductPage = () => {
             >
               <Plus /> Новый товар
             </Button>
+            <Button
+              type="button"
+              size="small"
+              variant="secondary"
+              onClick={() => {
+                window.location.href = "/app/catalog-export"
+              }}
+            >
+              Экспорт / Импорт
+            </Button>
             {selectedId !== "new" && editorInitial.id ? (
               <Button
                 type="button"
@@ -150,6 +160,7 @@ const QuickProductPage = () => {
           showCoreFields={true}
           onCategoriesRefresh={loadMeta}
           onSaved={handleSaved}
+          onCopied={handleSaved}
         />
       )}
     </div>

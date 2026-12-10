@@ -1,4 +1,4 @@
-import { ArrowDownMini, ArrowUpMini, Plus, Trash } from "@medusajs/icons"
+import { ArrowDownMini, ArrowUpMini, CloneDashed, Plus, Trash } from "@medusajs/icons"
 import {
   Alert,
   Badge,
@@ -131,7 +131,7 @@ export function createEmptyProductState(): ApeksProductFormState {
       addons: [],
       fullPrice: null,
       hasBonusPole: false,
-      bonusPoleText: "карбоновая веха 2.2 м в подарок",
+      bonusPoleText: "Карбоновая веха 2.2 м в подарок",
     },
   }
 }
@@ -186,7 +186,7 @@ export function normalizeFormState(raw: Partial<ApeksProductFormState>): ApeksPr
     addons,
     fullPrice: kc?.fullPrice !== undefined && kc?.fullPrice !== null ? Number(kc.fullPrice) : null,
     hasBonusPole: Boolean(kc?.hasBonusPole),
-    bonusPoleText: kc?.bonusPoleText || "карбоновая веха 2.2 м в подарок",
+    bonusPoleText: kc?.bonusPoleText || "Карбоновая веха 2.2 м в подарок",
   }
 
   return {
@@ -418,6 +418,7 @@ type Props = {
   submitLabel?: string
   onCategoriesRefresh?: () => Promise<void> | void
   onSaved?: (saved: ApeksProductFormState) => void
+  onCopied?: (copied: ApeksProductFormState) => void
 }
 
 export const ApeksProductEditor = ({
@@ -429,9 +430,11 @@ export const ApeksProductEditor = ({
   submitLabel,
   onCategoriesRefresh,
   onSaved,
+  onCopied,
 }: Props) => {
   const [form, setForm] = useState<ApeksProductFormState>(() => normalizeFormState(initialState))
   const [saving, setSaving] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
   const [imageProgress, setImageProgress] = useState(0)
   const [uploadingBrochure, setUploadingBrochure] = useState(false)
@@ -606,7 +609,7 @@ export const ApeksProductEditor = ({
         addons: form.kit_config.addons || [],
         fullPrice: form.kit_config.fullPrice ?? null,
         hasBonusPole: Boolean(form.kit_config.hasBonusPole),
-        bonusPoleText: form.kit_config.bonusPoleText || "карбоновая веха 2.2 м в подарок",
+        bonusPoleText: form.kit_config.bonusPoleText || "Карбоновая веха 2.2 м в подарок",
       }
       const baseUpdateFields = {
         article: form.article,
@@ -622,6 +625,7 @@ export const ApeksProductEditor = ({
         brochure_size: form.brochure_size,
         show_promo_features: form.show_promo_features,
         promo_features: form.promo_features,
+        specs: form.specs,
         filters: form.filters,
       }
       const payload = showCoreFields
@@ -644,6 +648,30 @@ export const ApeksProductEditor = ({
       setError(err instanceof Error ? err.message : "Ошибка сохранения")
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleCopy = async () => {
+    if (!form.id || copying) return
+    setCopying(true)
+    setError("")
+    setSuccess("")
+    try {
+      const res = await fetch(`/admin/apeks-products/${form.id}/copy`, {
+        method: "POST",
+        credentials: "include",
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.message || "Ошибка копирования товара")
+      const copied = normalizeFormState(json.product)
+      setForm(copied)
+      setDiscountInput(copied.discount_percent ? String(copied.discount_percent) : "")
+      setSuccess("Создана копия товара (черновик). Проверьте поля и при необходимости опубликуйте.")
+      if (onCopied) onCopied(copied)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка копирования товара")
+    } finally {
+      setCopying(false)
     }
   }
 
@@ -723,6 +751,18 @@ export const ApeksProductEditor = ({
               </Text>
             </div>
             <div className="flex items-center gap-3">
+              {form.id ? (
+                <Button
+                  type="button"
+                  size="small"
+                  variant="secondary"
+                  disabled={copying || saving}
+                  isLoading={copying}
+                  onClick={handleCopy}
+                >
+                  <CloneDashed /> Копировать карточку
+                </Button>
+              ) : null}
               <Label className="flex items-center gap-2 text-xs">
                 <Switch
                   checked={form.status === "published"}
@@ -1076,8 +1116,32 @@ export const ApeksProductEditor = ({
             ))
           )}
 
-          {(form.kit_config.addons || []).length >= 2 ? (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end pt-3 border-t">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end pt-3 border-t">
+            <div className="flex items-center gap-2 pb-2">
+              <Checkbox
+                checked={Boolean(form.kit_config.hasBonusPole)}
+                onCheckedChange={(c) =>
+                  setForm((p) => ({ ...p, kit_config: { ...p.kit_config, hasBonusPole: Boolean(c) } }))
+                }
+              />
+              <Label className="text-xs">
+                {(form.kit_config.addons || []).length >= 1
+                  ? "Бонус при выборе всех опций комплекта"
+                  : "Подарок / бонус в комплекте"}
+              </Label>
+            </div>
+            <div>
+              <Label className="mb-1 block text-xs">Текст бонуса / подарка</Label>
+              <Input
+                disabled={!form.kit_config.hasBonusPole}
+                placeholder="Например: Карбоновая веха 2.2 м в подарок"
+                value={form.kit_config.bonusPoleText || ""}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, kit_config: { ...p.kit_config, bonusPoleText: e.target.value } }))
+                }
+              />
+            </div>
+            {(form.kit_config.addons || []).length >= 2 ? (
               <div>
                 <Label className="mb-1 block text-xs">Спец-цена при выборе всех опций (₽, опц.)</Label>
                 <NumericPriceInput
@@ -1091,27 +1155,14 @@ export const ApeksProductEditor = ({
                   }
                 />
               </div>
-              <div className="flex items-center gap-2 pb-2">
-                <Checkbox
-                  checked={Boolean(form.kit_config.hasBonusPole)}
-                  onCheckedChange={(c) =>
-                    setForm((p) => ({ ...p, kit_config: { ...p.kit_config, hasBonusPole: Boolean(c) } }))
-                  }
-                />
-                <Label className="text-xs">Подарок при выборе всех опций</Label>
+            ) : (
+              <div className="text-xs text-ui-fg-subtle pb-2">
+                {(form.kit_config.addons || []).length === 1
+                  ? "При выборе опции на сайте покажется бонус «✓ В комплекте: ...»."
+                  : "Бонус отобразится сразу в карточке товара на сайте."}
               </div>
-              <div>
-                <Label className="mb-1 block text-xs">Текст подарка</Label>
-                <Input
-                  disabled={!form.kit_config.hasBonusPole}
-                  value={form.kit_config.bonusPoleText || ""}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, kit_config: { ...p.kit_config, bonusPoleText: e.target.value } }))
-                  }
-                />
-              </div>
-            </div>
-          ) : null}
+            )}
+          </div>
         </div>
       </Container>
 
@@ -1276,126 +1327,129 @@ export const ApeksProductEditor = ({
         </div>
       </Container>
 
-      {/* Optional Specs Constructor (in Full mode) */}
-      {showCoreFields ? (
-        <Container className="divide-y p-0">
-          <div className="px-6 py-4 flex items-center justify-between gap-2">
-            <div>
-              <Heading level="h2">Технические характеристики (опционально)</Heading>
-              <Text size="small" className="text-ui-fg-subtle">
-                Группы параметров для таблицы «Технические характеристики» на странице товара.
-              </Text>
-            </div>
-            <Button
-              type="button"
-              size="small"
-              variant="secondary"
-              onClick={() =>
-                setForm((p) => ({
-                  ...p,
-                  specs: [...p.specs, { group: "Основные параметры", items: [{ name: "", val: "" }] }],
-                }))
-              }
-            >
-              <Plus /> Добавить группу
-            </Button>
+      {/* Specs Constructor (in both Quick Add & Product Widget) */}
+      <Container className="divide-y p-0">
+        <div className="px-6 py-4 flex items-center justify-between gap-2">
+          <div>
+            <Heading level="h2">Технические характеристики ({form.specs.length})</Heading>
+            <Text size="small" className="text-ui-fg-subtle">
+              Группы параметров для таблицы «Технические характеристики» на странице товара.
+            </Text>
           </div>
-          {form.specs.length > 0 ? (
-            <div className="px-6 py-4 space-y-4">
-              {form.specs.map((grp, gIdx) => (
-                <div key={gIdx} className="border rounded-lg p-3 space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      value={grp.group}
-                      placeholder="Название группы (например: Точность измерений)"
-                      onChange={(e) => {
-                        const copy = [...form.specs]
-                        copy[gIdx] = { ...copy[gIdx], group: e.target.value }
-                        setForm((p) => ({ ...p, specs: copy }))
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="transparent"
-                      onClick={() => setForm((p) => ({ ...p, specs: p.specs.filter((_, i) => i !== gIdx) }))}
-                    >
-                      <Trash />
-                    </Button>
-                  </div>
-                  <div className="space-y-2">
-                    {grp.items.map((row, rIdx) => (
-                      <div key={rIdx} className="grid grid-cols-1 sm:grid-cols-11 gap-2 items-center">
-                        <div className="sm:col-span-4">
-                          <Input
-                            size="small"
-                            placeholder="Параметр"
-                            value={row.name}
-                            onChange={(e) => {
-                              const copy = [...form.specs]
-                              const nextItems = [...copy[gIdx].items]
-                              nextItems[rIdx] = { ...nextItems[rIdx], name: e.target.value }
-                              copy[gIdx] = { ...copy[gIdx], items: nextItems }
-                              setForm((p) => ({ ...p, specs: copy }))
-                            }}
-                          />
-                        </div>
-                        <div className="sm:col-span-6">
-                          <Input
-                            size="small"
-                            placeholder="Значение"
-                            value={row.val}
-                            onChange={(e) => {
-                              const copy = [...form.specs]
-                              const nextItems = [...copy[gIdx].items]
-                              nextItems[rIdx] = { ...nextItems[rIdx], val: e.target.value }
-                              copy[gIdx] = { ...copy[gIdx], items: nextItems }
-                              setForm((p) => ({ ...p, specs: copy }))
-                            }}
-                          />
-                        </div>
-                        <div className="sm:col-span-1 flex justify-end">
-                          <Button
-                            type="button"
-                            size="small"
-                            variant="transparent"
-                            onClick={() => {
-                              const copy = [...form.specs]
-                              copy[gIdx] = {
-                                ...copy[gIdx],
-                                items: copy[gIdx].items.filter((_, i) => i !== rIdx),
-                              }
-                              setForm((p) => ({ ...p, specs: copy }))
-                            }}
-                          >
-                            <Trash />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="secondary"
-                      onClick={() => {
-                        const copy = [...form.specs]
-                        copy[gIdx] = { ...copy[gIdx], items: [...copy[gIdx].items, { name: "", val: "" }] }
-                        setForm((p) => ({ ...p, specs: copy }))
-                      }}
-                    >
-                      <Plus /> Строка параметра
-                    </Button>
-                  </div>
+          <Button
+            type="button"
+            size="small"
+            variant="secondary"
+            onClick={() =>
+              setForm((p) => ({
+                ...p,
+                specs: [...p.specs, { group: "Основные параметры", items: [{ name: "", val: "" }] }],
+              }))
+            }
+          >
+            <Plus /> Добавить группу
+          </Button>
+        </div>
+        {form.specs.length > 0 ? (
+          <div className="px-6 py-4 space-y-4">
+            {form.specs.map((grp, gIdx) => (
+              <div key={gIdx} className="border rounded-lg p-3 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={grp.group}
+                    placeholder="Название группы (например: Точность измерений)"
+                    onChange={(e) => {
+                      const copy = [...form.specs]
+                      copy[gIdx] = { ...copy[gIdx], group: e.target.value }
+                      setForm((p) => ({ ...p, specs: copy }))
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="small"
+                    variant="transparent"
+                    onClick={() => setForm((p) => ({ ...p, specs: p.specs.filter((_, i) => i !== gIdx) }))}
+                  >
+                    <Trash />
+                  </Button>
                 </div>
-              ))}
-            </div>
-          ) : null}
-        </Container>
-      ) : null}
+                <div className="space-y-2">
+                  {grp.items.map((row, rIdx) => (
+                    <div key={rIdx} className="grid grid-cols-1 sm:grid-cols-11 gap-2 items-center">
+                      <div className="sm:col-span-4">
+                        <Input
+                          size="small"
+                          placeholder="Параметр"
+                          value={row.name}
+                          onChange={(e) => {
+                            const copy = [...form.specs]
+                            const nextItems = [...copy[gIdx].items]
+                            nextItems[rIdx] = { ...nextItems[rIdx], name: e.target.value }
+                            copy[gIdx] = { ...copy[gIdx], items: nextItems }
+                            setForm((p) => ({ ...p, specs: copy }))
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-6">
+                        <Input
+                          size="small"
+                          placeholder="Значение"
+                          value={row.val}
+                          onChange={(e) => {
+                            const copy = [...form.specs]
+                            const nextItems = [...copy[gIdx].items]
+                            nextItems[rIdx] = { ...nextItems[rIdx], val: e.target.value }
+                            copy[gIdx] = { ...copy[gIdx], items: nextItems }
+                            setForm((p) => ({ ...p, specs: copy }))
+                          }}
+                        />
+                      </div>
+                      <div className="sm:col-span-1 flex justify-end">
+                        <Button
+                          type="button"
+                          size="small"
+                          variant="transparent"
+                          onClick={() => {
+                            const copy = [...form.specs]
+                            copy[gIdx] = {
+                              ...copy[gIdx],
+                              items: copy[gIdx].items.filter((_, i) => i !== rIdx),
+                            }
+                            setForm((p) => ({ ...p, specs: copy }))
+                          }}
+                        >
+                          <Trash />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    size="small"
+                    variant="secondary"
+                    onClick={() => {
+                      const copy = [...form.specs]
+                      copy[gIdx] = { ...copy[gIdx], items: [...copy[gIdx].items, { name: "", val: "" }] }
+                      setForm((p) => ({ ...p, specs: copy }))
+                    }}
+                  >
+                    <Plus /> Строка параметра
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </Container>
 
-      {/* Bottom Save Action */}
-      <div className="flex justify-end pb-4">
-        <Button type="button" variant="primary" disabled={saving} isLoading={saving} onClick={handleSave}>
+      {/* Bottom Save & Copy Actions */}
+      <div className="flex flex-wrap items-center justify-end gap-2 pb-4">
+        {form.id ? (
+          <Button type="button" variant="secondary" disabled={copying || saving} isLoading={copying} onClick={handleCopy}>
+            <CloneDashed /> Копировать карточку
+          </Button>
+        ) : null}
+        <Button type="button" variant="primary" disabled={saving || copying} isLoading={saving} onClick={handleSave}>
           {submitLabel || (form.id ? "Сохранить изменения товара" : "Создать товар и опубликовать")}
         </Button>
       </div>

@@ -1,30 +1,9 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { ApeksProductInput, createApeksProduct, hydrateApeksProduct } from "../../../lib/apeks-product-helper"
+import { ApeksProductInput, createApeksProduct, listHydratedProducts } from "../../../lib/apeks-product-helper"
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   try {
-    const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
-    const { data } = await query.graph({
-      entity: "product",
-      fields: [
-        "id",
-        "title",
-        "subtitle",
-        "description",
-        "handle",
-        "status",
-        "thumbnail",
-        "metadata",
-        "categories.*",
-        "images.*",
-        "options.*",
-        "options.values.*",
-        "variants.*",
-        "variants.prices.*",
-      ],
-    })
-    const products = (data || []).map(hydrateApeksProduct)
+    const products = await listHydratedProducts(req.scope)
     res.setHeader("Cache-Control", "no-store")
     res.json({ products })
   } catch (error) {

@@ -88,7 +88,29 @@ type StaticDefaultEntry = {
   } | null
   hasBonusPole?: boolean
   promoFeatures?: PromoFeatureInput[]
+  specs?: SpecGroupInput[]
   filters?: string[]
+}
+
+export function sanitizeSpecs(rawSpecs?: SpecGroupInput[]): SpecGroupInput[] {
+  if (!Array.isArray(rawSpecs)) return []
+  return rawSpecs
+    .map((g) => ({
+      group: String(g?.group || "").trim(),
+      items: Array.isArray(g?.items)
+        ? g.items
+            .map((it) => ({
+              name: String(it?.name || "").trim(),
+              val: String(it?.val || "").trim(),
+            }))
+            .filter((it) => it.name || it.val)
+        : [],
+    }))
+    .filter((g) => g.group || g.items.length > 0)
+    .map((g) => ({
+      group: g.group || "Основные параметры",
+      items: g.items,
+    }))
 }
 
 const DEFAULTS_MAP = catalogDefaults as Record<string, StaticDefaultEntry>
@@ -234,8 +256,10 @@ export function hydrateApeksProduct(remote: any) {
           ? { enabled: true, name: resolvedAddons.find((a) => a.id === "addon-controller")!.name, price: resolvedAddons.find((a) => a.id === "addon-controller")!.price }
           : null,
         fullPrice: fullVar ? getRubAmount(fullVar) : (savedCfg.fullPrice ?? null),
-        hasBonusPole: Boolean(savedCfg.hasBonusPole),
-        bonusPoleText: savedCfg.bonusPoleText || "карбоновая веха 2.2 м в подарок",
+        hasBonusPole: savedCfg.hasBonusPole !== undefined
+          ? Boolean(savedCfg.hasBonusPole)
+          : Boolean(fallback.hasBonusPole || fallback.kitOptions?.bonusPole),
+        bonusPoleText: savedCfg.bonusPoleText || fallback.kitOptions?.bonusPole || "Карбоновая веха 2.2 м в подарок",
       }
     } else {
       const otherVariants = variants.filter((v: any) => v.id !== baseVar?.id)
@@ -361,32 +385,45 @@ export function hydrateApeksProduct(remote: any) {
     brochure_size: brochureSize,
     show_promo_features: showPromoFeatures,
     promo_features: promoFeatures,
-    specs: Array.isArray(meta.specs) ? meta.specs : [],
+    specs: Array.isArray(meta.specs)
+      ? meta.specs
+      : (Array.isArray(fallback.specs) ? fallback.specs : []),
     filters,
     kit_config: kitConfig,
   }
+}
+
+const PRODUCT_GRAPH_FIELDS = [
+  "id",
+  "title",
+  "subtitle",
+  "description",
+  "handle",
+  "status",
+  "thumbnail",
+  "metadata",
+  "categories.*",
+  "images.*",
+  "options.*",
+  "options.values.*",
+  "variants.*",
+  "variants.prices.*",
+]
+
+export async function listHydratedProducts(container: MedusaContainer) {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "product",
+    fields: PRODUCT_GRAPH_FIELDS,
+  })
+  return (data || []).map(hydrateApeksProduct)
 }
 
 export async function getHydratedProduct(container: MedusaContainer, id: string) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "product",
-    fields: [
-      "id",
-      "title",
-      "subtitle",
-      "description",
-      "handle",
-      "status",
-      "thumbnail",
-      "metadata",
-      "categories.*",
-      "images.*",
-      "options.*",
-      "options.values.*",
-      "variants.*",
-      "variants.prices.*",
-    ],
+    fields: PRODUCT_GRAPH_FIELDS,
     filters: { id },
   })
   const remote = data?.[0]
@@ -506,8 +543,8 @@ function buildVariantsAndMeta(
       software: swAddon ? { enabled: true, name: swAddon.name, price: swAddon.price } : null,
       controller: ctrlAddon ? { enabled: true, name: ctrlAddon.name, price: ctrlAddon.price } : null,
       fullPrice: fullPriceOverride,
-      hasBonusPole: Boolean(cfg?.hasBonusPole && cleanAddons.length >= 2),
-      bonusPoleText: cfg?.bonusPoleText?.trim() || "карбоновая веха 2.2 м в подарок",
+      hasBonusPole: Boolean(cfg?.hasBonusPole),
+      bonusPoleText: cfg?.bonusPoleText?.trim() || "Карбоновая веха 2.2 м в подарок",
     }
 
     return {
@@ -667,7 +704,7 @@ export async function createApeksProduct(container: MedusaContainer, payload: Ap
             hide_brochure: !brochureUrl,
             show_promo_features: Boolean(payload.show_promo_features && promoFeatures.length > 0),
             promo_features: promoFeatures,
-            specs: Array.isArray(payload.specs) ? payload.specs : [],
+            specs: sanitizeSpecs(payload.specs),
             filters: Array.isArray(payload.filters) ? payload.filters.map(String) : [],
             filters_configured: true,
             gallery_configured: galleryList.length > 0,
@@ -793,7 +830,9 @@ export async function updateApeksProduct(container: MedusaContainer, id: string,
       ? Boolean(payload.show_promo_features && promoFeatures.length > 0)
       : prevMeta.show_promo_features,
     promo_features: promoFeatures,
-    specs: Array.isArray(payload.specs) ? payload.specs : (prevMeta.specs || []),
+    ...(Array.isArray(payload.specs)
+      ? { specs: sanitizeSpecs(payload.specs) }
+      : (Array.isArray(prevMeta.specs) ? { specs: prevMeta.specs } : {})),
     filters: Array.isArray(payload.filters) ? payload.filters.map(String) : (prevMeta.filters || []),
     filters_configured: Array.isArray(payload.filters) ? true : Boolean(prevMeta.filters_configured),
     gallery_configured: imagesProvided ? true : Boolean(prevMeta.gallery_configured),
@@ -838,4 +877,54 @@ export async function updateApeksProduct(container: MedusaContainer, id: string,
 
   const updated = await getHydratedProduct(container, id)
   return updated?.hydrated || raw
+}
+
+export async function copyApeksProduct(container: MedusaContainer, sourceId: string) {
+  const loaded = await getHydratedProduct(container, sourceId)
+  if (!loaded) throw new Error("Исходный товар не найден")
+  const src = loaded.hydrated
+  const suffix = Date.now().toString(36).slice(-4).toUpperCase()
+  const baseHandle = String(src.handle || slugifyRu(src.title)).replace(/-copy(-[a-z0-9]+)?$/, "")
+
+  const copyPayload: ApeksProductInput = {
+    title: `${src.title} (копия)`,
+    subtitle: src.subtitle || "",
+    description: src.description || "",
+    short_desc: src.short_desc || "",
+    handle: `${baseHandle}-copy`,
+    article: src.article ? `${src.article}-COPY-${suffix}` : `COPY-${suffix}`,
+    manufacturer: src.manufacturer || "APEKS",
+    status: "draft",
+    in_stock: src.in_stock !== false,
+    stock_note: src.stock_note || "В наличии · Официальный представитель в России",
+    badge: src.badge || "",
+    category_ids: Array.isArray(src.category_ids) ? [...src.category_ids] : [],
+    thumbnail: src.thumbnail || null,
+    images: Array.isArray(src.images) ? [...src.images] : [],
+    price: Number(src.price || 0),
+    old_price: src.old_price ?? null,
+    discount_percent: src.discount_percent ?? null,
+    brochure_url: src.brochure_url || "",
+    brochure_file_name: src.brochure_file_name || "",
+    brochure_size: src.brochure_size || "",
+    show_promo_features: Boolean(src.show_promo_features),
+    promo_features: Array.isArray(src.promo_features) ? src.promo_features.map((f) => ({ ...f })) : [],
+    specs: Array.isArray(src.specs)
+      ? src.specs.map((g) => ({
+          group: g.group,
+          items: Array.isArray(g.items) ? g.items.map((it) => ({ ...it })) : [],
+        }))
+      : [],
+    filters: Array.isArray(src.filters) ? [...src.filters] : [],
+    kit_config: src.kit_config
+      ? {
+          ...src.kit_config,
+          addons: Array.isArray(src.kit_config.addons)
+            ? src.kit_config.addons.map((a) => ({ ...a }))
+            : [],
+        }
+      : undefined,
+  }
+
+  return createApeksProduct(container, copyPayload)
 }
