@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import AppHeader from './components/layout/AppHeader.vue';
 import AppFooter from './components/layout/AppFooter.vue';
 import CartDrawer from './components/cart/CartDrawer.vue';
+import CookieBanner from './components/common/CookieBanner.vue';
 import HomepageEditor from './components/editor/HomepageEditor.vue';
 import { useCart } from './composables/useCart.js';
 import { useHomepage } from './composables/useHomepage.js';
@@ -238,6 +239,9 @@ onMounted(() => {
 
     <!-- Slide-Over Cart Drawer -->
     <CartDrawer />
+
+    <!-- Cookie Consent Banner -->
+    <CookieBanner />
 
     <!-- Visual Homepage Editor Overlay (only active in ?edit=1 mode) -->
     <HomepageEditor />
