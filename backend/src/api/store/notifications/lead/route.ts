@@ -63,7 +63,9 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     }
 
     logger.info(
-      `[LeadNotification] Sent (${delivery.mode}) event="${eventType}" topic="${topic}" emailOk=${emailOk} tgOk=${tgOk}`
+      `[LeadNotification] Sent (${delivery.mode}) event="${eventType}" topic="${topic}" emailOk=${emailOk} tgOk=${tgOk}${
+        !tgOk ? ` telegramErrors=${JSON.stringify(delivery.telegram)}` : ""
+      }`
     )
 
     return res.json({

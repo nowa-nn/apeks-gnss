@@ -1,7 +1,12 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { getNotificationsStatus } from "../../../../lib/notifications"
+import { getNotificationsStatus, probeTelegramConnection } from "../../../../lib/notifications"
 
-export async function GET(_req: MedusaRequest, res: MedusaResponse) {
+export async function GET(req: MedusaRequest, res: MedusaResponse) {
   res.setHeader("Cache-Control", "no-store")
-  return res.json(getNotificationsStatus())
+  const status = getNotificationsStatus()
+  if (req.query?.probe === "1" || req.query?.probe === "true") {
+    const probe = await probeTelegramConnection()
+    return res.json({ ...status, probe })
+  }
+  return res.json(status)
 }

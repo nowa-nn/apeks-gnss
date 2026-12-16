@@ -105,6 +105,60 @@ function getTelegramChatsFile(): string {
   return process.env.TELEGRAM_CHATS_FILE || "/var/lib/apeks/telegram-chats.json"
 }
 
+function getNotificationHistoryFile(): string {
+  return process.env.NOTIFICATION_HISTORY_FILE || "/var/lib/apeks/notification-history.json"
+}
+
+/** Extracts root cause details (e.g. TLS or socket error codes) from fetch/SMTP errors. */
+function formatErrorMessage(err: unknown): string {
+  if (!(err instanceof Error)) return String(err)
+  const anyErr = err as Error & { code?: unknown; cause?: unknown }
+  const parts: string[] = [err.message]
+  if (anyErr.code) parts.push(`code=${String(anyErr.code)}`)
+  if (anyErr.cause && typeof anyErr.cause === "object") {
+    const c = anyErr.cause as { code?: unknown; message?: unknown }
+    const causeParts = [c.code ? `cause_code=${String(c.code)}` : "", c.message ? String(c.message) : ""].filter(
+      Boolean
+    )
+    if (causeParts.length) parts.push(`(${causeParts.join(": ")})`)
+  }
+  return parts.join(" ")
+}
+
+export interface NotificationDeliveryEntry {
+  timestamp: string
+  kind: "lead" | "order"
+  title: string
+  mode: NotifyMode
+  email: Array<{ to: string; ok: boolean; error?: string }>
+  telegram: Array<{ username: string; ok: boolean; chat_id?: number; error?: string }>
+}
+
+function loadNotificationHistory(): NotificationDeliveryEntry[] {
+  const filePath = getNotificationHistoryFile()
+  try {
+    if (!fs.existsSync(filePath)) return []
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"))
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function appendNotificationHistory(entry: NotificationDeliveryEntry): void {
+  const filePath = getNotificationHistoryFile()
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true })
+    const current = loadNotificationHistory()
+    const next = [entry, ...current].slice(0, 30)
+    const tmpPath = `${filePath}.tmp`
+    fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), "utf8")
+    fs.renameSync(tmpPath, filePath)
+  } catch {
+    // History persistence is best-effort and must not block notification delivery.
+  }
+}
+
 export function loadTelegramChats(): Record<string, TelegramChatRecord> {
   const filePath = getTelegramChatsFile()
   try {
@@ -165,31 +219,35 @@ function formatMoscowTime(date?: string | Date): string {
   })
 }
 
-async function telegramApiCall(method: string, payload: Record<string, unknown>) {
+async function telegramApiCall(method: string, payload: Record<string, unknown>, timeoutMs = 8000) {
   const token = process.env.TELEGRAM_BOT_TOKEN
   if (!token) {
     throw new Error("TELEGRAM_BOT_TOKEN is not configured")
   }
   const apiBase = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/$/, "")
   const relaySecret = process.env.TELEGRAM_RELAY_SECRET
-  const response = await fetch(`${apiBase}/bot${token}/${method}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(relaySecret ? { "X-Relay-Secret": relaySecret } : {}),
-    },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(8000),
-  })
-  const body = (await response.json().catch(() => ({}))) as {
-    ok?: boolean
-    description?: string
-    result?: unknown
+  try {
+    const response = await fetch(`${apiBase}/bot${token}/${method}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(relaySecret ? { "X-Relay-Secret": relaySecret } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    const body = (await response.json().catch(() => ({}))) as {
+      ok?: boolean
+      description?: string
+      result?: unknown
+    }
+    if (!response.ok || !body.ok) {
+      throw new Error(body.description || `Telegram API error (${response.status})`)
+    }
+    return body.result
+  } catch (err) {
+    throw new Error(formatErrorMessage(err))
   }
-  if (!response.ok || !body.ok) {
-    throw new Error(body.description || `Telegram API error (${response.status})`)
-  }
-  return body.result
 }
 
 export async function sendTelegramDirectMessage(chatId: number, text: string) {
@@ -276,7 +334,7 @@ async function sendEmailMessage(subject: string, text: string, html: string) {
       results.push({
         to,
         ok: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: formatErrorMessage(err),
       })
     }
   }
@@ -311,7 +369,7 @@ async function sendTelegramNotifications(textHtml: string) {
         username,
         ok: false,
         chat_id: record.chat_id,
-        error: err instanceof Error ? err.message : String(err),
+        error: formatErrorMessage(err),
       })
     }
   }
@@ -398,6 +456,15 @@ export async function sendLeadNotification(input: LeadNotificationInput) {
     sendEmailMessage(subject, textLines.join("\n"), html),
     sendTelegramNotifications(tgLines.join("\n")),
   ])
+
+  appendNotificationHistory({
+    timestamp: new Date().toISOString(),
+    kind: "lead",
+    title: `${input.eventTitle}${topic ? ` — ${topic}` : ""}`,
+    mode,
+    email: emailResults.map(({ to, ok, error }) => ({ to, ok, ...(error ? { error } : {}) })),
+    telegram: telegramResults,
+  })
 
   return {
     mode,
@@ -538,10 +605,113 @@ export async function sendOrderNotification(input: OrderNotificationInput) {
     sendTelegramNotifications(tgLines.join("\n")),
   ])
 
+  appendNotificationHistory({
+    timestamp: new Date().toISOString(),
+    kind: "order",
+    title: `Заказ ${orderLabel} (${firstItemName})`,
+    mode,
+    email: emailResults.map(({ to, ok, error }) => ({ to, ok, ...(error ? { error } : {}) })),
+    telegram: telegramResults,
+  })
+
   return {
     mode,
     email: emailResults,
     telegram: telegramResults,
+  }
+}
+
+/** Tests live Telegram Bot API/relay connectivity without messaging users. */
+export async function probeTelegramConnection() {
+  const rawBase = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").trim()
+  let apiBaseHost = "invalid"
+  try {
+    apiBaseHost = new URL(rawBase).host
+  } catch {
+    apiBaseHost = "unparseable"
+  }
+
+  const extraCaPath = String(process.env.NODE_EXTRA_CA_CERTS || "").trim()
+  let extraCaReadable = false
+  if (extraCaPath) {
+    try {
+      fs.accessSync(extraCaPath, fs.constants.R_OK)
+      extraCaReadable = true
+    } catch {
+      extraCaReadable = false
+    }
+  }
+
+  const t0 = Date.now()
+  let getMe: Record<string, unknown>
+  try {
+    const me = (await telegramApiCall("getMe", {}, 10000)) as { username?: string; id?: number }
+    getMe = {
+      ok: true,
+      latency_ms: Date.now() - t0,
+      bot_username: me?.username || null,
+      bot_id: me?.id || null,
+    }
+  } catch (err) {
+    getMe = {
+      ok: false,
+      latency_ms: Date.now() - t0,
+      error: formatErrorMessage(err),
+    }
+  }
+
+  let webhookInfo: Record<string, unknown> | null = null
+  let chatChecks: Array<Record<string, unknown>> = []
+  if (getMe.ok) {
+    try {
+      const info = (await telegramApiCall("getWebhookInfo", {}, 10000)) as Record<string, unknown>
+      webhookInfo = {
+        ok: true,
+        url: info?.url || "",
+        pending_update_count: info?.pending_update_count ?? 0,
+        last_error_message: info?.last_error_message || null,
+        last_error_date: info?.last_error_date || null,
+      }
+    } catch (err) {
+      webhookInfo = { ok: false, error: formatErrorMessage(err) }
+    }
+
+    const chats = loadTelegramChats()
+    const active = getActiveTelegramUsernames()
+    chatChecks = await Promise.all(
+      active.map(async (username) => {
+        const rec = chats[username]
+        if (!rec?.chat_id) {
+          return { username, registered: false, ok: false, error: "Not registered" }
+        }
+        try {
+          await telegramApiCall("getChat", { chat_id: rec.chat_id }, 8000)
+          return { username, registered: true, chat_id: rec.chat_id, ok: true }
+        } catch (err) {
+          return {
+            username,
+            registered: true,
+            chat_id: rec.chat_id,
+            ok: false,
+            error: formatErrorMessage(err),
+          }
+        }
+      })
+    )
+  }
+
+  return {
+    token_configured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
+    api_base_host: apiBaseHost,
+    is_direct_telegram: apiBaseHost === "api.telegram.org",
+    relay_secret_configured: Boolean(process.env.TELEGRAM_RELAY_SECRET),
+    extra_ca_certs: {
+      configured: Boolean(extraCaPath),
+      readable: extraCaReadable,
+    },
+    get_me: getMe,
+    webhook_info: webhookInfo,
+    chat_checks: chatChecks,
   }
 }
 
@@ -569,5 +739,6 @@ export function getNotificationsStatus() {
       first_name: c.first_name || "",
       updated_at: c.updated_at,
     })),
+    recent_deliveries: loadNotificationHistory(),
   }
 }
