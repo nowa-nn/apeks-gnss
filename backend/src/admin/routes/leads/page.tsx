@@ -262,10 +262,7 @@ const SiteLeadsPage = () => {
             </div>
 
             <div className="p-3 rounded-lg border bg-ui-bg-subtle space-y-1">
-              <div className="font-medium text-ui-fg-base flex items-center justify-between gap-2">
-                <span>Получатели Telegram</span>
-                <Badge color="blue">{statusInfo.mode === "prod" ? "Боевой" : "Тест"}</Badge>
-              </div>
+              <div className="font-medium text-ui-fg-base">Получатели Telegram</div>
               <div className="text-ui-fg-subtle break-words">
                 {statusInfo.active_telegram_usernames
                   .map((u) => {
