@@ -15,9 +15,12 @@ export const PROD_TELEGRAM_ALLOWLIST = [
   "apekshop",
   "alexsanderstar",
   "essentukikad",
-  "o_r_p_h",
+  "tsukawa_work",
 ] as const
-export const TEST_TELEGRAM_ALLOWLIST = ["o_r_p_h"] as const
+export const TEST_TELEGRAM_ALLOWLIST = ["tsukawa_work"] as const
+export const TELEGRAM_ROLE_LABELS: Record<string, string> = {
+  tsukawa_work: "lead-engineer",
+}
 
 export type NotifyMode = "test" | "prod"
 
@@ -193,7 +196,7 @@ interface TelegramRelayState {
 const MAX_OUTBOX_JOBS = 200
 const MAX_OUTBOX_ATTEMPTS = 20
 const OUTBOX_LEASE_MS = 30_000
-const PULL_RELAY_ONLINE_WINDOW_MS = 30_000
+const PULL_RELAY_ONLINE_WINDOW_MS = 45_000
 
 /** Verifies X-Relay-Secret using constant-time SHA-256 digest comparison. */
 export function verifyTelegramRelaySecret(headerValue: unknown): boolean {
@@ -424,18 +427,40 @@ export function ackTelegramOutboxJobs(
   return updatedCount
 }
 
+function readTelegramChatsRaw(): Record<string, TelegramChatRecord> {
+  const parsed = readJsonFileSafe<unknown>(getTelegramChatsFile(), {})
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? (parsed as Record<string, TelegramChatRecord>)
+    : {}
+}
+
+/** Loads Telegram chat IDs, auto-promoting allowlisted users seen in recent outbox history. */
 export function loadTelegramChats(): Record<string, TelegramChatRecord> {
-  const filePath = getTelegramChatsFile()
-  try {
-    if (!fs.existsSync(filePath)) return {}
-    const raw = fs.readFileSync(filePath, "utf8")
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed
-      : {}
-  } catch {
-    return {}
+  const chats = readTelegramChatsRaw()
+  const outbox = loadTelegramOutbox()
+  let updated = false
+
+  for (const job of outbox) {
+    const clean = normalizeTelegramUsername(job.username)
+    if (!clean || !job.chat_id || !isTelegramUsernameAllowedForRegistration(clean)) continue
+    if (!chats[clean]?.chat_id) {
+      chats[clean] = {
+        chat_id: job.chat_id,
+        username: clean,
+        updated_at: job.created_at || new Date().toISOString(),
+      }
+      updated = true
+    }
   }
+
+  if (updated) {
+    try {
+      writeJsonFileAtomic(getTelegramChatsFile(), chats)
+    } catch {
+      // Best-effort backfill; still return merged chats in memory.
+    }
+  }
+  return chats
 }
 
 export function saveTelegramChat(record: TelegramChatRecord): void {
@@ -443,17 +468,13 @@ export function saveTelegramChat(record: TelegramChatRecord): void {
   if (!isTelegramUsernameAllowedForRegistration(clean)) {
     throw new Error(`Telegram user @${clean} is not in allowlist`)
   }
-  const filePath = getTelegramChatsFile()
-  fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  const current = loadTelegramChats()
+  const current = readTelegramChatsRaw()
   current[clean] = {
     ...record,
     username: clean,
     updated_at: new Date().toISOString(),
   }
-  const tmpPath = `${filePath}.tmp`
-  fs.writeFileSync(tmpPath, JSON.stringify(current, null, 2), "utf8")
-  fs.renameSync(tmpPath, filePath)
+  writeJsonFileAtomic(getTelegramChatsFile(), current)
 }
 
 function escapeHtml(value: unknown): string {
@@ -997,8 +1018,8 @@ function getPullRelaySummary() {
   }
 }
 
-/** Sends a test message strictly to the admin test Telegram account (@o_r_p_h). */
-export async function sendAdminTestTelegramPing(username = "o_r_p_h") {
+/** Sends a test message strictly to an allowlisted Telegram account (default @tsukawa_work). */
+export async function sendAdminTestTelegramPing(username = "tsukawa_work") {
   const clean = normalizeTelegramUsername(username)
   if (!isTelegramUsernameAllowedForRegistration(clean)) {
     throw new Error("Пользователь не входит в allowlist")
@@ -1135,6 +1156,7 @@ export function getNotificationsStatus() {
     mode,
     active_emails: activeEmails,
     active_telegram_usernames: activeTg,
+    telegram_labels: { ...TELEGRAM_ROLE_LABELS },
     prod_allowlists: {
       emails: [...PROD_EMAIL_ALLOWLIST],
       telegram_usernames: [...PROD_TELEGRAM_ALLOWLIST],
@@ -1143,12 +1165,14 @@ export function getNotificationsStatus() {
       emails: [...TEST_EMAIL_ALLOWLIST],
       telegram_usernames: [...TEST_TELEGRAM_ALLOWLIST],
     },
-    registered_telegram_chats: Object.values(chats).map((c) => ({
-      username: c.username,
-      chat_id: c.chat_id,
-      first_name: c.first_name || "",
-      updated_at: c.updated_at,
-    })),
+    registered_telegram_chats: Object.values(chats)
+      .filter((c) => isTelegramUsernameAllowedForRegistration(c.username))
+      .map((c) => ({
+        username: c.username,
+        chat_id: c.chat_id,
+        first_name: c.first_name || "",
+        updated_at: c.updated_at,
+      })),
     pull_relay: getPullRelaySummary(),
     recent_deliveries: loadNotificationHistory(),
   }

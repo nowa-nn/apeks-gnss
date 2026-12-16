@@ -44,6 +44,7 @@ type NotificationsStatus = {
   mode: "test" | "prod"
   active_emails: string[]
   active_telegram_usernames: string[]
+  telegram_labels?: Record<string, string>
   registered_telegram_chats: Array<{
     username: string
     chat_id: number
@@ -114,7 +115,6 @@ const SiteLeadsPage = () => {
   const [filterStatus, setFilterStatus] = useState<"all" | LeadStatus>("all")
   const [search, setSearch] = useState("")
   const [savingId, setSavingId] = useState<string | null>(null)
-  const [testingBot, setTestingBot] = useState(false)
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({})
 
   const loadLeads = useCallback(async () => {
@@ -221,30 +221,6 @@ const SiteLeadsPage = () => {
     }
   }
 
-  const testBotPing = async () => {
-    setTestingBot(true)
-    setError("")
-    setNotice("")
-    try {
-      const res = await fetch("/admin/notifications/status", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: "o_r_p_h" }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        throw new Error(data.message || `Ошибка проверки бота (${res.status})`)
-      }
-      setNotice("Тестовое сообщение отправлено в очередь/бот для @o_r_p_h.")
-      await loadLeads()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось отправить тестовый пинг")
-    } finally {
-      setTestingBot(false)
-    }
-  }
-
   const pullRelay = statusInfo?.pull_relay
 
   return (
@@ -259,15 +235,6 @@ const SiteLeadsPage = () => {
             </Text>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={testingBot}
-              isLoading={testingBot}
-              onClick={testBotPing}
-            >
-              Тест Telegram (@O_R_P_H)
-            </Button>
             <Button type="button" variant="primary" disabled={loading} onClick={loadLeads}>
               Обновить
             </Button>
@@ -299,7 +266,14 @@ const SiteLeadsPage = () => {
                 <Badge color="blue">{statusInfo.mode === "prod" ? "Боевой" : "Тест"}</Badge>
               </div>
               <div className="text-ui-fg-subtle break-words">
-                {statusInfo.active_telegram_usernames.map((u) => `@${u}`).join(", ")}
+                {statusInfo.active_telegram_usernames
+                  .map((u) => {
+                    const role =
+                      statusInfo.telegram_labels?.[u] ||
+                      (u === "tsukawa_work" ? "lead-engineer" : "")
+                    return role ? `@${u} (${role})` : `@${u}`
+                  })
+                  .join(", ")}
               </div>
               <div className="text-ui-fg-subtle">
                 Подключено чатов: {statusInfo.registered_telegram_chats.length}

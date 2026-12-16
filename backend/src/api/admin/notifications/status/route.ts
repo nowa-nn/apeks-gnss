@@ -19,7 +19,7 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
   res.setHeader("Cache-Control", "no-store")
   try {
     const body = (req.body || {}) as { username?: string }
-    const result = await sendAdminTestTelegramPing(body.username || "o_r_p_h")
+    const result = await sendAdminTestTelegramPing(body.username || "tsukawa_work")
     return res.json({ ok: true, ...result })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Ошибка отправки теста Telegram"
