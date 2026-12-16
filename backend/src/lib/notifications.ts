@@ -1,6 +1,8 @@
+import crypto from "crypto"
 import fs from "fs"
 import path from "path"
 import nodemailer from "nodemailer"
+import { applyLeadTelegramAck } from "./leads-storage"
 
 export const PROD_EMAIL_ALLOWLIST = [
   "apeksgnss@mail.ru",
@@ -25,6 +27,7 @@ export interface NotificationField {
 }
 
 export interface LeadNotificationInput {
+  leadId?: string
   eventType: string
   eventTitle: string
   formSource?: string
@@ -109,6 +112,30 @@ function getNotificationHistoryFile(): string {
   return process.env.NOTIFICATION_HISTORY_FILE || "/var/lib/apeks/notification-history.json"
 }
 
+function getTelegramOutboxFile(): string {
+  return process.env.TELEGRAM_OUTBOX_FILE || "/var/lib/apeks/telegram-outbox.json"
+}
+
+function getTelegramRelayStateFile(): string {
+  return process.env.TELEGRAM_RELAY_STATE_FILE || "/var/lib/apeks/telegram-relay-state.json"
+}
+
+function readJsonFileSafe<T>(filePath: string, fallback: T): T {
+  try {
+    if (!fs.existsSync(filePath)) return fallback
+    return JSON.parse(fs.readFileSync(filePath, "utf8")) as T
+  } catch {
+    return fallback
+  }
+}
+
+function writeJsonFileAtomic(filePath: string, data: unknown): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf8")
+  fs.renameSync(tmpPath, filePath)
+}
+
 /** Extracts root cause details (e.g. TLS or socket error codes) from fetch/SMTP errors. */
 function formatErrorMessage(err: unknown): string {
   if (!(err instanceof Error)) return String(err)
@@ -126,37 +153,275 @@ function formatErrorMessage(err: unknown): string {
 }
 
 export interface NotificationDeliveryEntry {
+  id?: string
   timestamp: string
   kind: "lead" | "order"
   title: string
   mode: NotifyMode
   email: Array<{ to: string; ok: boolean; error?: string }>
-  telegram: Array<{ username: string; ok: boolean; chat_id?: number; error?: string }>
+  telegram: Array<{
+    username: string
+    ok: boolean
+    queued?: boolean
+    chat_id?: number
+    error?: string
+  }>
+}
+
+export interface TelegramOutboxJob {
+  id: string
+  history_id?: string
+  lead_id?: string
+  username: string
+  chat_id: number
+  text_html: string
+  status: "pending" | "sent" | "failed"
+  attempts: number
+  created_at: string
+  next_attempt_at: string
+  leased_until?: string
+  sent_at?: string
+  last_error?: string
+}
+
+interface TelegramRelayState {
+  last_poll_at?: string
+  last_ack_at?: string
+  last_error?: string
+}
+
+const MAX_OUTBOX_JOBS = 200
+const MAX_OUTBOX_ATTEMPTS = 20
+const OUTBOX_LEASE_MS = 30_000
+const PULL_RELAY_ONLINE_WINDOW_MS = 30_000
+
+/** Verifies X-Relay-Secret using constant-time SHA-256 digest comparison. */
+export function verifyTelegramRelaySecret(headerValue: unknown): boolean {
+  const expected = String(process.env.TELEGRAM_RELAY_SECRET || "").trim()
+  const rawProvided = Array.isArray(headerValue) ? headerValue[0] : headerValue
+  const provided = String(rawProvided || "").trim()
+  if (!expected || !provided) return false
+  const digestExpected = crypto.createHash("sha256").update(expected).digest()
+  const digestProvided = crypto.createHash("sha256").update(provided).digest()
+  return crypto.timingSafeEqual(digestExpected, digestProvided)
+}
+
+function loadRelayState(): TelegramRelayState {
+  const raw = readJsonFileSafe<unknown>(getTelegramRelayStateFile(), {})
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as TelegramRelayState) : {}
+}
+
+function saveRelayState(patch: Partial<TelegramRelayState>): void {
+  try {
+    const next = { ...loadRelayState(), ...patch }
+    writeJsonFileAtomic(getTelegramRelayStateFile(), next)
+  } catch {
+    // State logging must never block outbox processing.
+  }
+}
+
+function isPullRelayOnline(state = loadRelayState()): boolean {
+  if (!state.last_poll_at) return false
+  const ts = Date.parse(state.last_poll_at)
+  return Number.isFinite(ts) && Date.now() - ts <= PULL_RELAY_ONLINE_WINDOW_MS
+}
+
+function loadTelegramOutbox(): TelegramOutboxJob[] {
+  const parsed = readJsonFileSafe<unknown>(getTelegramOutboxFile(), [])
+  return Array.isArray(parsed) ? (parsed as TelegramOutboxJob[]) : []
+}
+
+function saveTelegramOutbox(jobs: TelegramOutboxJob[]): void {
+  const cutoff = Date.now() - 48 * 3600 * 1000
+  const pruned = jobs
+    .filter((job) => {
+      if (job.status === "pending") return true
+      const ts = Date.parse(job.sent_at || job.created_at || "")
+      return !Number.isFinite(ts) || ts >= cutoff
+    })
+    .slice(-MAX_OUTBOX_JOBS)
+  writeJsonFileAtomic(getTelegramOutboxFile(), pruned)
+}
+
+function enqueueTelegramOutboxJobs(
+  items: Array<{
+    historyId?: string
+    leadId?: string
+    username: string
+    chatId: number
+    textHtml: string
+  }>
+): TelegramOutboxJob[] {
+  if (!items.length) return []
+  const nowIso = new Date().toISOString()
+  const created: TelegramOutboxJob[] = items.map((item) => ({
+    id: `tg_${Date.now()}_${crypto.randomBytes(5).toString("hex")}`,
+    ...(item.historyId ? { history_id: item.historyId } : {}),
+    ...(item.leadId ? { lead_id: item.leadId } : {}),
+    username: item.username,
+    chat_id: item.chatId,
+    text_html: item.textHtml,
+    status: "pending",
+    attempts: 0,
+    created_at: nowIso,
+    next_attempt_at: nowIso,
+  }))
+  const current = loadTelegramOutbox()
+  saveTelegramOutbox([...current, ...created])
+  return created
 }
 
 function loadNotificationHistory(): NotificationDeliveryEntry[] {
-  const filePath = getNotificationHistoryFile()
-  try {
-    if (!fs.existsSync(filePath)) return []
-    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"))
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
+  const parsed = readJsonFileSafe<unknown>(getNotificationHistoryFile(), [])
+  return Array.isArray(parsed) ? (parsed as NotificationDeliveryEntry[]) : []
 }
 
 function appendNotificationHistory(entry: NotificationDeliveryEntry): void {
-  const filePath = getNotificationHistoryFile()
   try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true })
     const current = loadNotificationHistory()
     const next = [entry, ...current].slice(0, 30)
-    const tmpPath = `${filePath}.tmp`
-    fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), "utf8")
-    fs.renameSync(tmpPath, filePath)
+    writeJsonFileAtomic(getNotificationHistoryFile(), next)
   } catch {
     // History persistence is best-effort and must not block notification delivery.
   }
+}
+
+function updateNotificationHistoryFromAck(
+  historyId: string,
+  username: string,
+  ok: boolean,
+  error?: string
+): void {
+  try {
+    const current = loadNotificationHistory()
+    const idx = current.findIndex((entry) => entry.id === historyId)
+    if (idx === -1) return
+    const entry = current[idx]
+    const nextTg = entry.telegram.map((recipient) => {
+      if (recipient.username !== username) return recipient
+      return ok
+        ? { username: recipient.username, ok: true, chat_id: recipient.chat_id }
+        : {
+            username: recipient.username,
+            ok: false,
+            queued: recipient.queued,
+            chat_id: recipient.chat_id,
+            ...(error ? { error } : {}),
+          }
+    })
+    current[idx] = { ...entry, telegram: nextTg }
+    writeJsonFileAtomic(getNotificationHistoryFile(), current)
+  } catch {
+    // History updates are best-effort.
+  }
+}
+
+/** Leases due Telegram outbox jobs to an authenticated external pull relay. */
+export function pullTelegramOutboxJobs(limit = 10): Array<{
+  id: string
+  username: string
+  chat_id: number
+  text_html: string
+}> {
+  const now = Date.now()
+  saveRelayState({ last_poll_at: new Date(now).toISOString() })
+  const jobs = loadTelegramOutbox()
+  const leaseUntilIso = new Date(now + OUTBOX_LEASE_MS).toISOString()
+  const pulled: Array<{ id: string; username: string; chat_id: number; text_html: string }> = []
+  let dirty = false
+
+  const nextJobs = jobs.map((job) => {
+    if (pulled.length >= limit || job.status !== "pending") return job
+    const nextDue = Date.parse(job.next_attempt_at || "")
+    if (Number.isFinite(nextDue) && nextDue > now) return job
+    const leasedUntil = job.leased_until ? Date.parse(job.leased_until) : 0
+    if (Number.isFinite(leasedUntil) && leasedUntil > now) return job
+    dirty = true
+    pulled.push({
+      id: job.id,
+      username: job.username,
+      chat_id: job.chat_id,
+      text_html: job.text_html,
+    })
+    return { ...job, leased_until: leaseUntilIso }
+  })
+
+  if (dirty) {
+    saveTelegramOutbox(nextJobs)
+  }
+  return pulled
+}
+
+/** Processes delivery results reported by the external pull relay. */
+export function ackTelegramOutboxJobs(
+  results: Array<{ id: string; ok: boolean; error?: string }>
+): number {
+  const now = Date.now()
+  const nowIso = new Date(now).toISOString()
+  if (results.length === 0) {
+    saveRelayState({ last_ack_at: nowIso })
+    return 0
+  }
+
+  const byId = new Map(results.map((r) => [r.id, r]))
+  const jobs = loadTelegramOutbox()
+  let updatedCount = 0
+  let lastError = ""
+
+  const nextJobs = jobs.map((job) => {
+    const ack = byId.get(job.id)
+    if (!ack) return job
+    updatedCount += 1
+
+    if (ack.ok) {
+      if (job.history_id) {
+        updateNotificationHistoryFromAck(job.history_id, job.username, true)
+      }
+      if (job.lead_id) {
+        applyLeadTelegramAck(job.lead_id, { ok: true })
+      }
+      return {
+        ...job,
+        status: "sent" as const,
+        sent_at: nowIso,
+        leased_until: undefined,
+        last_error: undefined,
+      }
+    }
+
+    const attempts = (job.attempts || 0) + 1
+    const permanent = attempts >= MAX_OUTBOX_ATTEMPTS
+    const backoffSec = Math.min(300, 5 * Math.pow(2, Math.min(attempts - 1, 6)))
+    const errText = ack.error || "Telegram send failed via relay"
+    lastError = errText
+    if (job.history_id) {
+      updateNotificationHistoryFromAck(job.history_id, job.username, false, errText)
+    }
+    if (job.lead_id) {
+      applyLeadTelegramAck(job.lead_id, {
+        ok: false,
+        permanentFailure: permanent,
+        error: errText,
+      })
+    }
+    return {
+      ...job,
+      status: (permanent ? "failed" : "pending") as "pending" | "failed",
+      attempts,
+      leased_until: undefined,
+      next_attempt_at: new Date(now + backoffSec * 1000).toISOString(),
+      last_error: errText,
+    }
+  })
+
+  if (updatedCount > 0) {
+    saveTelegramOutbox(nextJobs)
+  }
+  saveRelayState({
+    last_ack_at: nowIso,
+    last_error: lastError || undefined,
+  })
+  return updatedCount
 }
 
 export function loadTelegramChats(): Record<string, TelegramChatRecord> {
@@ -250,13 +515,39 @@ async function telegramApiCall(method: string, payload: Record<string, unknown>,
   }
 }
 
-export async function sendTelegramDirectMessage(chatId: number, text: string) {
-  return telegramApiCall("sendMessage", {
-    chat_id: chatId,
-    text,
-    parse_mode: "HTML",
-    disable_web_page_preview: true,
-  })
+export async function sendTelegramDirectMessage(
+  chatId: number,
+  text: string,
+  timeoutMs = 8000
+) {
+  return telegramApiCall(
+    "sendMessage",
+    {
+      chat_id: chatId,
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    },
+    timeoutMs
+  )
+}
+
+async function deliverOrQueueSingleTelegram(
+  username: string,
+  chatId: number,
+  textHtml: string
+): Promise<{ ok: boolean; queued?: boolean }> {
+  if (isPullRelayOnline()) {
+    enqueueTelegramOutboxJobs([{ username, chatId, textHtml }])
+    return { ok: false, queued: true }
+  }
+  try {
+    await sendTelegramDirectMessage(chatId, textHtml, 2500)
+    return { ok: true }
+  } catch {
+    enqueueTelegramOutboxJobs([{ username, chatId, textHtml }])
+    return { ok: false, queued: true }
+  }
 }
 
 export async function handleTelegramWebhookUpdate(update: Record<string, any>) {
@@ -270,7 +561,8 @@ export async function handleTelegramWebhookUpdate(update: Record<string, any>) {
   const lastName = String(message.from?.last_name || "").trim()
 
   if (!username || !isTelegramUsernameAllowedForRegistration(username)) {
-    await sendTelegramDirectMessage(
+    await deliverOrQueueSingleTelegram(
+      username || `chat_${chatId}`,
       chatId,
       "Доступ запрещён. Уведомления бота @apeks_gnss_bot доступны только авторизованным аккаунтам APEKS GNSS."
     ).catch(() => {})
@@ -293,7 +585,8 @@ export async function handleTelegramWebhookUpdate(update: Record<string, any>) {
       ? "Аккаунт подтверждён. Сейчас бот работает в тестовом режиме — боевые уведомления включатся после переключения в prod-режим."
       : "Аккаунт подтверждён."
 
-  await sendTelegramDirectMessage(
+  await deliverOrQueueSingleTelegram(
+    username,
     chatId,
     `✅ Аккаунт <b>@${escapeHtml(username)}</b> подключён к уведомлениям APEKS GNSS.\n${escapeHtml(statusNote)}`
   )
@@ -341,39 +634,96 @@ async function sendEmailMessage(subject: string, text: string, html: string) {
   return results
 }
 
-async function sendTelegramNotifications(textHtml: string) {
-  const activeUsernames = getActiveTelegramUsernames()
+type TelegramDispatchResult = {
+  username: string
+  ok: boolean
+  queued?: boolean
+  chat_id?: number
+  error?: string
+}
+
+async function sendTelegramNotifications(
+  textHtml: string,
+  opts?: { historyId?: string; leadId?: string; usernames?: string[] }
+): Promise<TelegramDispatchResult[]> {
+  const activeUsernames = opts?.usernames?.length
+    ? opts.usernames.map(normalizeTelegramUsername).filter(Boolean)
+    : getActiveTelegramUsernames()
   const chats = loadTelegramChats()
-  const results: Array<{
-    username: string
-    ok: boolean
-    chat_id?: number
-    error?: string
-  }> = []
+  const missing: TelegramDispatchResult[] = []
+  const registered: Array<{ username: string; chatId: number }> = []
 
   for (const username of activeUsernames) {
     const record = chats[username]
     if (!record?.chat_id) {
-      results.push({
+      missing.push({
         username,
         ok: false,
         error: "Пользователь ещё не отправил /start боту @apeks_gnss_bot",
       })
-      continue
-    }
-    try {
-      await sendTelegramDirectMessage(record.chat_id, textHtml)
-      results.push({ username, ok: true, chat_id: record.chat_id })
-    } catch (err) {
-      results.push({
-        username,
-        ok: false,
-        chat_id: record.chat_id,
-        error: formatErrorMessage(err),
-      })
+    } else {
+      registered.push({ username, chatId: record.chat_id })
     }
   }
-  return results
+
+  if (registered.length === 0) {
+    return missing
+  }
+
+  // When the external pull relay is polling, enqueue immediately to avoid ISP push timeouts.
+  if (isPullRelayOnline()) {
+    enqueueTelegramOutboxJobs(
+      registered.map((r) => ({
+        historyId: opts?.historyId,
+        leadId: opts?.leadId,
+        username: r.username,
+        chatId: r.chatId,
+        textHtml,
+      }))
+    )
+    return [
+      ...missing,
+      ...registered.map((r) => ({
+        username: r.username,
+        ok: false,
+        queued: true,
+        chat_id: r.chatId,
+      })),
+    ]
+  }
+
+  // Fallback: attempt direct/push sends in parallel with a short timeout, queuing failures.
+  const settled = await Promise.all(
+    registered.map(async (r) => {
+      try {
+        await sendTelegramDirectMessage(r.chatId, textHtml, 2500)
+        return { username: r.username, ok: true, chat_id: r.chatId } as TelegramDispatchResult
+      } catch (err) {
+        return {
+          username: r.username,
+          ok: false,
+          queued: true,
+          chat_id: r.chatId,
+          error: formatErrorMessage(err),
+        } as TelegramDispatchResult
+      }
+    })
+  )
+
+  const failedPush = settled.filter((r) => !r.ok && r.queued && r.chat_id)
+  if (failedPush.length > 0) {
+    enqueueTelegramOutboxJobs(
+      failedPush.map((r) => ({
+        historyId: opts?.historyId,
+        leadId: opts?.leadId,
+        username: r.username,
+        chatId: r.chat_id!,
+        textHtml,
+      }))
+    )
+  }
+
+  return [...missing, ...settled]
 }
 
 function cleanFields(fields: NotificationField[]): NotificationField[] {
@@ -452,12 +802,17 @@ export async function sendLeadNotification(input: LeadNotificationInput) {
     ...fields.map((f) => `• <b>${escapeHtml(f.label)}:</b> ${escapeHtml(f.value)}`),
   ]
 
+  const historyId = `hist_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`
   const [emailResults, telegramResults] = await Promise.all([
     sendEmailMessage(subject, textLines.join("\n"), html),
-    sendTelegramNotifications(tgLines.join("\n")),
+    sendTelegramNotifications(tgLines.join("\n"), {
+      historyId,
+      leadId: input.leadId,
+    }),
   ])
 
   appendNotificationHistory({
+    id: historyId,
     timestamp: new Date().toISOString(),
     kind: "lead",
     title: `${input.eventTitle}${topic ? ` — ${topic}` : ""}`,
@@ -600,12 +955,14 @@ export async function sendOrderNotification(input: OrderNotificationInput) {
     ...userFields.map((f) => `• <b>${escapeHtml(f.label)}:</b> ${escapeHtml(f.value)}`),
   ]
 
+  const historyId = `hist_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`
   const [emailResults, telegramResults] = await Promise.all([
     sendEmailMessage(subject, textLines.join("\n"), html),
-    sendTelegramNotifications(tgLines.join("\n")),
+    sendTelegramNotifications(tgLines.join("\n"), { historyId }),
   ])
 
   appendNotificationHistory({
+    id: historyId,
     timestamp: new Date().toISOString(),
     kind: "order",
     title: `Заказ ${orderLabel} (${firstItemName})`,
@@ -619,6 +976,58 @@ export async function sendOrderNotification(input: OrderNotificationInput) {
     email: emailResults,
     telegram: telegramResults,
   }
+}
+
+function getPullRelaySummary() {
+  const state = loadRelayState()
+  const outbox = loadTelegramOutbox()
+  const pendingCount = outbox.filter((j) => j.status === "pending").length
+  const failedCount = outbox.filter((j) => j.status === "failed").length
+  const sentCount = outbox.filter((j) => j.status === "sent").length
+  return {
+    online: isPullRelayOnline(state),
+    last_poll_at: state.last_poll_at || null,
+    last_ack_at: state.last_ack_at || null,
+    last_error: state.last_error || null,
+    outbox: {
+      pending: pendingCount,
+      sent: sentCount,
+      failed: failedCount,
+    },
+  }
+}
+
+/** Sends a test message strictly to the admin test Telegram account (@o_r_p_h). */
+export async function sendAdminTestTelegramPing(username = "o_r_p_h") {
+  const clean = normalizeTelegramUsername(username)
+  if (!isTelegramUsernameAllowedForRegistration(clean)) {
+    throw new Error("Пользователь не входит в allowlist")
+  }
+  const timestamp = formatMoscowTime()
+  const historyId = `hist_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`
+  const textHtml = [
+    `🔔 <b>Проверка Telegram-бота APEKS GNSS</b>`,
+    `<b>Получатель:</b> @${escapeHtml(clean)}`,
+    `<b>Время (МСК):</b> ${escapeHtml(timestamp)}`,
+    `<b>Канал:</b> ${isPullRelayOnline() ? "Pull-очередь через релей" : "Прямой / fallback"}`,
+  ].join("\n")
+
+  const telegramResults = await sendTelegramNotifications(textHtml, {
+    historyId,
+    usernames: [clean],
+  })
+
+  appendNotificationHistory({
+    id: historyId,
+    timestamp: new Date().toISOString(),
+    kind: "lead",
+    title: `Тест Telegram-бота (@${clean})`,
+    mode: getNotifyMode(),
+    email: [],
+    telegram: telegramResults,
+  })
+
+  return { telegram: telegramResults, pull_relay: getPullRelaySummary() }
 }
 
 /** Tests live Telegram Bot API/relay connectivity without messaging users. */
@@ -645,7 +1054,7 @@ export async function probeTelegramConnection() {
   const t0 = Date.now()
   let getMe: Record<string, unknown>
   try {
-    const me = (await telegramApiCall("getMe", {}, 10000)) as { username?: string; id?: number }
+    const me = (await telegramApiCall("getMe", {}, 3500)) as { username?: string; id?: number }
     getMe = {
       ok: true,
       latency_ms: Date.now() - t0,
@@ -664,7 +1073,7 @@ export async function probeTelegramConnection() {
   let chatChecks: Array<Record<string, unknown>> = []
   if (getMe.ok) {
     try {
-      const info = (await telegramApiCall("getWebhookInfo", {}, 10000)) as Record<string, unknown>
+      const info = (await telegramApiCall("getWebhookInfo", {}, 4000)) as Record<string, unknown>
       webhookInfo = {
         ok: true,
         url: info?.url || "",
@@ -685,7 +1094,7 @@ export async function probeTelegramConnection() {
           return { username, registered: false, ok: false, error: "Not registered" }
         }
         try {
-          await telegramApiCall("getChat", { chat_id: rec.chat_id }, 8000)
+          await telegramApiCall("getChat", { chat_id: rec.chat_id }, 4000)
           return { username, registered: true, chat_id: rec.chat_id, ok: true }
         } catch (err) {
           return {
@@ -709,6 +1118,7 @@ export async function probeTelegramConnection() {
       configured: Boolean(extraCaPath),
       readable: extraCaReadable,
     },
+    pull_relay: getPullRelaySummary(),
     get_me: getMe,
     webhook_info: webhookInfo,
     chat_checks: chatChecks,
@@ -739,6 +1149,7 @@ export function getNotificationsStatus() {
       first_name: c.first_name || "",
       updated_at: c.updated_at,
     })),
+    pull_relay: getPullRelaySummary(),
     recent_deliveries: loadNotificationHistory(),
   }
 }

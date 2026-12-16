@@ -1,5 +1,9 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
-import { getNotificationsStatus, probeTelegramConnection } from "../../../../lib/notifications"
+import {
+  getNotificationsStatus,
+  probeTelegramConnection,
+  sendAdminTestTelegramPing,
+} from "../../../../lib/notifications"
 
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   res.setHeader("Cache-Control", "no-store")
@@ -9,4 +13,16 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     return res.json({ ...status, probe })
   }
   return res.json(status)
+}
+
+export async function POST(req: MedusaRequest, res: MedusaResponse) {
+  res.setHeader("Cache-Control", "no-store")
+  try {
+    const body = (req.body || {}) as { username?: string }
+    const result = await sendAdminTestTelegramPing(body.username || "o_r_p_h")
+    return res.json({ ok: true, ...result })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Ошибка отправки теста Telegram"
+    return res.status(400).json({ ok: false, message })
+  }
 }

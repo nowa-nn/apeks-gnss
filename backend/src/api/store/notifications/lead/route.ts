@@ -1,6 +1,14 @@
+import crypto from "crypto"
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
-import { sendLeadNotification, type NotificationField } from "../../../../lib/notifications"
+import { createSiteLead, mergeSiteLeadDelivery } from "../../../../lib/leads-storage"
+import {
+  getActiveEmailRecipients,
+  getActiveTelegramUsernames,
+  getNotifyMode,
+  sendLeadNotification,
+  type NotificationField,
+} from "../../../../lib/notifications"
 
 const MAX_FIELDS = 25
 const MAX_FIELD_VALUE_LEN = 2000
@@ -39,7 +47,33 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       return res.status(400).json({ message: "Форма не содержит заполненных полей" })
     }
 
+    const leadId = `lead_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`
+    const initialMode = getNotifyMode()
+    const expectedTgTotal = getActiveTelegramUsernames().length
+    const expectedEmailTotal = getActiveEmailRecipients().length
+
+    // Persist the lead immediately so it appears in Admin and can receive concurrent relay ACKs.
+    createSiteLead({
+      id: leadId,
+      eventType,
+      eventTitle,
+      formSource: formSource || eventTitle,
+      topic,
+      pageUrl,
+      fields,
+      delivery: {
+        mode: initialMode,
+        email_ok: 0,
+        email_total: expectedEmailTotal,
+        telegram_ok: 0,
+        telegram_queued: expectedTgTotal,
+        telegram_total: expectedTgTotal,
+        telegram_status: expectedTgTotal > 0 ? "queued" : "skipped",
+      },
+    })
+
     const delivery = await sendLeadNotification({
+      leadId,
       eventType,
       eventTitle,
       formSource,
@@ -48,10 +82,30 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
       fields,
     })
 
-    const emailOk = delivery.email.some((r) => r.ok)
-    const tgOk = delivery.telegram.some((r) => r.ok)
+    const emailOkCount = delivery.email.filter((r) => r.ok).length
+    const tgOkCount = delivery.telegram.filter((r) => r.ok).length
+    const tgQueuedCount = delivery.telegram.filter((r) => !r.ok && r.queued).length
+    const errors = [
+      ...delivery.email.filter((r) => !r.ok && r.error).map((r) => `Email (${r.to}): ${r.error}`),
+      ...delivery.telegram
+        .filter((r) => !r.ok && r.error)
+        .map((r) => `Telegram (@${r.username}): ${r.error}`),
+    ]
 
-    if (!emailOk && !tgOk) {
+    mergeSiteLeadDelivery(leadId, {
+      mode: delivery.mode,
+      email_ok: emailOkCount,
+      email_total: delivery.email.length,
+      telegram_ok: tgOkCount,
+      telegram_queued: tgQueuedCount,
+      telegram_total: delivery.telegram.length,
+      errors,
+    })
+
+    const emailOk = emailOkCount > 0
+    const tgAccepted = tgOkCount > 0 || tgQueuedCount > 0
+
+    if (!emailOk && !tgAccepted) {
       logger.error(
         `[LeadNotification] All channels failed (${eventType}): email=${JSON.stringify(
           delivery.email
@@ -63,16 +117,18 @@ export async function POST(req: MedusaRequest, res: MedusaResponse) {
     }
 
     logger.info(
-      `[LeadNotification] Sent (${delivery.mode}) event="${eventType}" topic="${topic}" emailOk=${emailOk} tgOk=${tgOk}${
-        !tgOk ? ` telegramErrors=${JSON.stringify(delivery.telegram)}` : ""
+      `[LeadNotification] Sent (${delivery.mode}) lead=${leadId} event="${eventType}" topic="${topic}" emailOk=${emailOk} tgOk=${tgOkCount} tgQueued=${tgQueuedCount}${
+        tgOkCount === 0 && tgQueuedCount === 0 ? ` telegramErrors=${JSON.stringify(delivery.telegram)}` : ""
       }`
     )
 
     return res.json({
       ok: true,
+      lead_id: leadId,
       mode: delivery.mode,
-      email_delivered: delivery.email.filter((r) => r.ok).length,
-      telegram_delivered: delivery.telegram.filter((r) => r.ok).length,
+      email_delivered: emailOkCount,
+      telegram_delivered: tgOkCount,
+      telegram_queued: tgQueuedCount,
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Ошибка отправки заявки"
