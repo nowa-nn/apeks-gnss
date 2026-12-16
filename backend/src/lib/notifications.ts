@@ -21,6 +21,9 @@ export const TEST_TELEGRAM_ALLOWLIST = ["tsukawa_work"] as const
 export const TELEGRAM_ROLE_LABELS: Record<string, string> = {
   tsukawa_work: "lead-engineer",
 }
+export const EMAIL_ROLE_LABELS: Record<string, string> = {
+  "hex2152@gmail.com": "lead-engineer",
+}
 
 export type NotifyMode = "test" | "prod"
 
@@ -1155,6 +1158,7 @@ export function getNotificationsStatus() {
   return {
     mode,
     active_emails: activeEmails,
+    email_labels: { ...EMAIL_ROLE_LABELS },
     active_telegram_usernames: activeTg,
     telegram_labels: { ...TELEGRAM_ROLE_LABELS },
     prod_allowlists: {

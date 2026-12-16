@@ -43,6 +43,7 @@ type SiteLead = {
 type NotificationsStatus = {
   mode: "test" | "prod"
   active_emails: string[]
+  email_labels?: Record<string, string>
   active_telegram_usernames: string[]
   telegram_labels?: Record<string, string>
   registered_telegram_chats: Array<{
@@ -283,7 +284,14 @@ const SiteLeadsPage = () => {
             <div className="p-3 rounded-lg border bg-ui-bg-subtle space-y-1">
               <div className="font-medium text-ui-fg-base">Получатели Email</div>
               <div className="text-ui-fg-subtle break-words">
-                {statusInfo.active_emails.join(", ")}
+                {statusInfo.active_emails
+                  .map((email) => {
+                    const role =
+                      statusInfo.email_labels?.[email] ||
+                      (email === "hex2152@gmail.com" ? "lead-engineer" : "")
+                    return role ? `${email} (${role})` : email
+                  })
+                  .join(", ")}
               </div>
             </div>
           </div>
