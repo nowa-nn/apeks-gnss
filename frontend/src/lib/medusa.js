@@ -72,7 +72,7 @@ async function getStoreData() {
     storeDataPromise = (async () => {
       const [{ regions }, catRes, filterRes] = await Promise.all([
         request('/store/regions'),
-        safeOptionalRequest('/store/product-categories?limit=100'),
+        safeOptionalRequest('/store/product-categories?limit=200'),
         safeOptionalRequest('/store/cms/catalog_filters'),
       ]);
       const region = regions.find((item) => item.currency_code === 'rub');
@@ -416,15 +416,38 @@ export async function syncCatalog() {
     const { medusaProducts, medusaCategories, remoteFilters } = await getStoreData();
 
     if (Array.isArray(medusaCategories) && medusaCategories.length > 0) {
-      const sortedCats = [...medusaCategories]
-        .filter((c) => c.is_active !== false)
-        .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || String(a.name).localeCompare(String(b.name), 'ru'))
-        .map((c) => ({
-          id: c.id,
-          handle: c.handle || normalizeTextToken(c.name).replace(/\s+/g, '-'),
-          name: c.name,
-          legacyId: inferLegacyId(c),
-        }));
+      const activeCats = medusaCategories.filter((c) => c.is_active !== false);
+      const activeById = new Map(activeCats.map((c) => [c.id, c]));
+      const childrenByParent = new Map();
+      for (const c of activeCats) {
+        const pid = c.parent_category_id && activeById.has(c.parent_category_id)
+          ? c.parent_category_id
+          : '__root__';
+        const list = childrenByParent.get(pid) || [];
+        list.push(c);
+        childrenByParent.set(pid, list);
+      }
+      for (const list of childrenByParent.values()) {
+        list.sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || String(a.name).localeCompare(String(b.name), 'ru'));
+      }
+      const sortedCats = [];
+      const visitedCats = new Set();
+      const walkCats = (parentKey, depth) => {
+        for (const c of childrenByParent.get(parentKey) || []) {
+          if (visitedCats.has(c.id)) continue;
+          visitedCats.add(c.id);
+          sortedCats.push({
+            id: c.id,
+            handle: c.handle || normalizeTextToken(c.name).replace(/\s+/g, '-'),
+            name: c.name,
+            legacyId: inferLegacyId(c),
+            parentId: c.parent_category_id && activeById.has(c.parent_category_id) ? c.parent_category_id : null,
+            depth,
+          });
+          walkCats(c.id, depth + 1);
+        }
+      };
+      walkCats('__root__', 0);
       catalogState.categories = sortedCats;
     }
 

@@ -11,15 +11,34 @@ const router = useRouter();
 
 // Dynamic Categories synced with Medusa
 const categories = computed(() => [
-  { id: 'all', handle: 'all', name: 'Все товары' },
+  { id: 'all', handle: 'all', name: 'Все товары', parentId: null, depth: 0 },
   ...catalogState.categories.map((cat) => ({
     id: cat.handle || cat.id,
     medusaId: cat.id,
     handle: cat.handle || cat.id,
     legacyId: cat.legacyId || '',
     name: cat.name,
+    parentId: cat.parentId || null,
+    depth: Number(cat.depth) || 0,
   })),
 ]);
+
+const rootCategories = computed(() =>
+  categories.value.filter((c) => c.id === 'all' || !c.parentId)
+);
+
+const activeSubcategoryPills = computed(() => {
+  if (selectedCategories.value.length === 0) return [];
+  const activeSet = new Set();
+  for (const selHandle of selectedCategories.value) {
+    const selCat = categories.value.find((c) => c.handle === selHandle);
+    if (!selCat) continue;
+    const ownerId = selCat.parentId || selCat.medusaId;
+    if (ownerId) activeSet.add(ownerId);
+    if (selCat.medusaId) activeSet.add(selCat.medusaId);
+  }
+  return categories.value.filter((c) => c.parentId && activeSet.has(c.parentId));
+});
 
 // Multi-select category handles
 const selectedCategories = ref([]);
@@ -66,8 +85,26 @@ function matchCategoryToken(part, cat) {
   return false;
 }
 
-function matchProductCategory(prod, cat) {
-  if (!cat || cat.id === 'all') return true;
+function collectSubtreeCategories(rootCat) {
+  const result = [rootCat];
+  const seen = new Set([rootCat.medusaId || rootCat.id]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const candidate of categories.value) {
+      if (candidate.id === 'all' || !candidate.parentId) continue;
+      const key = candidate.medusaId || candidate.id;
+      if (seen.has(candidate.parentId) && !seen.has(key)) {
+        seen.add(key);
+        result.push(candidate);
+        added = true;
+      }
+    }
+  }
+  return result;
+}
+
+function matchSingleCategoryDirect(prod, cat) {
   if (cat.medusaId && Array.isArray(prod.categoryIds) && prod.categoryIds.includes(cat.medusaId)) {
     return true;
   }
@@ -75,6 +112,12 @@ function matchProductCategory(prod, cat) {
     return true;
   }
   return normalizeTextToken(prod.category) === normalizeTextToken(cat.name);
+}
+
+function matchProductCategory(prod, cat) {
+  if (!cat || cat.id === 'all') return true;
+  const subtree = collectSubtreeCategories(cat);
+  return subtree.some((entry) => matchSingleCategoryDirect(prod, entry));
 }
 
 function isCategoryActive(catHandle) {
@@ -142,6 +185,18 @@ function syncCategoryQuery() {
   });
 }
 
+function collectCategoryChain(cat) {
+  const chain = [];
+  const visited = new Set();
+  let cur = cat;
+  while (cur && !visited.has(cur.handle)) {
+    visited.add(cur.handle);
+    chain.push(cur);
+    cur = cur.parentId ? categories.value.find((c) => c.medusaId === cur.parentId) : null;
+  }
+  return chain;
+}
+
 function isGroupVisible(group) {
   if (!group || !Array.isArray(group.options) || group.options.length === 0) return false;
   const handles = (group.categoryHandles || []).map(normalizeTextToken).filter(Boolean);
@@ -149,12 +204,13 @@ function isGroupVisible(group) {
   if (selectedCategories.value.length === 0) return Boolean(group.showWhenAll);
   return selectedCategories.value.some((selHandle) => {
     const selCat = categories.value.find((c) => c.handle === selHandle);
-    const selTokens = [
-      normalizeTextToken(selHandle),
-      selCat ? normalizeTextToken(selCat.medusaId) : '',
-      selCat ? normalizeTextToken(selCat.name) : '',
-      selCat ? normalizeTextToken(selCat.legacyId) : '',
-    ].filter(Boolean);
+    const chain = selCat ? collectCategoryChain(selCat) : [{ handle: selHandle }];
+    const selTokens = chain.flatMap((c) => [
+      normalizeTextToken(c.handle),
+      normalizeTextToken(c.medusaId),
+      normalizeTextToken(c.name),
+      normalizeTextToken(c.legacyId),
+    ]).filter(Boolean);
     return selTokens.some((tok) => handles.includes(tok));
   });
 }
@@ -424,24 +480,46 @@ function goToProduct(slug) {
         </div>
 
         <!-- Category Pills -->
-        <div class="flex flex-wrap items-center gap-2 mb-6">
-          <button
-            v-for="cat in categories"
-            :key="cat.handle"
-            @click="handleTopCategoryClick(cat.handle)"
-            :class="[
-              'px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5',
-              isCategoryActive(cat.handle)
-                ? (hasMultipleSelected ? 'bg-[#01556D] text-white shadow-xs' : 'bg-brand text-white shadow-xs')
-                : 'bg-white border border-neutral-border text-neutral-dark hover:border-neutral-muted hover:bg-[#F8FAFC]'
-            ]"
-            :title="isCategoryActive(cat.handle) ? 'Нажмите, чтобы отменить выбор' : cat.name"
-          >
-            <span>{{ cat.name }}</span>
-            <span :class="isCategoryActive(cat.handle) ? 'opacity-80 text-[10px]' : 'text-neutral-muted text-[10px]'">
-              ({{ getCategoryCount(cat.handle) }})
-            </span>
-          </button>
+        <div class="space-y-2 mb-6">
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              v-for="cat in rootCategories"
+              :key="cat.handle"
+              @click="handleTopCategoryClick(cat.handle)"
+              :class="[
+                'px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5',
+                isCategoryActive(cat.handle)
+                  ? (hasMultipleSelected ? 'bg-[#01556D] text-white shadow-xs' : 'bg-brand text-white shadow-xs')
+                  : 'bg-white border border-neutral-border text-neutral-dark hover:border-neutral-muted hover:bg-[#F8FAFC]'
+              ]"
+              :title="isCategoryActive(cat.handle) ? 'Нажмите, чтобы отменить выбор' : cat.name"
+            >
+              <span>{{ cat.name }}</span>
+              <span :class="isCategoryActive(cat.handle) ? 'opacity-80 text-[10px]' : 'text-neutral-muted text-[10px]'">
+                ({{ getCategoryCount(cat.handle) }})
+              </span>
+            </button>
+          </div>
+
+          <div v-if="activeSubcategoryPills.length > 0" class="flex flex-wrap items-center gap-1.5 pl-1">
+            <span class="text-[11px] font-medium text-neutral-muted mr-1">Подкатегории:</span>
+            <button
+              v-for="sub in activeSubcategoryPills"
+              :key="sub.handle"
+              @click="handleTopCategoryClick(sub.handle)"
+              :class="[
+                'px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer flex items-center gap-1',
+                isCategoryActive(sub.handle)
+                  ? 'bg-[#01556D] text-white shadow-xs'
+                  : 'bg-[#F4F6F9] border border-neutral-border text-neutral-dark hover:border-brand hover:bg-white'
+              ]"
+            >
+              <span>{{ sub.name }}</span>
+              <span :class="isCategoryActive(sub.handle) ? 'opacity-80 text-[10px]' : 'text-neutral-muted text-[10px]'">
+                ({{ getCategoryCount(sub.handle) }})
+              </span>
+            </button>
+          </div>
         </div>
 
         <!-- Mobile Controls Bar -->
@@ -509,6 +587,7 @@ function goToProduct(slug) {
                       <label
                         v-for="cat in categories.filter((c) => c.id !== 'all')"
                         :key="cat.handle"
+                        :style="{ paddingLeft: cat.depth > 0 ? `${Math.min(cat.depth, 3) * 14}px` : undefined }"
                         class="flex items-center gap-2 text-xs text-neutral-dark cursor-pointer select-none hover:text-brand transition"
                       >
                         <input
@@ -517,7 +596,7 @@ function goToProduct(slug) {
                           @change="toggleCategoryCheckbox(cat.handle)"
                           class="w-3.5 h-3.5 rounded text-brand focus:ring-0 accent-[#016C8A] cursor-pointer"
                         />
-                        <span>{{ cat.name }}</span>
+                        <span :class="cat.depth > 0 ? 'text-neutral-muted' : ''">{{ cat.depth > 0 ? `↳ ${cat.name}` : cat.name }}</span>
                         <span class="text-neutral-muted ml-auto text-[11px]">({{ getCategoryCount(cat.handle) }})</span>
                       </label>
                     </div>

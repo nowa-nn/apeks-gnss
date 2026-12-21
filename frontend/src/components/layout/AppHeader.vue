@@ -24,6 +24,7 @@ const catalogLinks = computed(() =>
   (catalogState.categories || []).map((c) => ({
     id: c.id || c.handle,
     name: c.name,
+    depth: Number(c.depth) || 0,
     to: `/catalog?category=${encodeURIComponent(c.legacyId || c.handle || c.name)}`,
   }))
 );
@@ -333,9 +334,13 @@ function handleSearch(e) {
               :key="cat.id"
               :to="cat.to"
               @click="closeCatalog"
-              class="block px-4 py-2.5 text-sm font-medium hover:bg-brand-light hover:text-brand transition-colors"
+              :style="{ paddingLeft: `${16 + Math.min(cat.depth, 3) * 14}px` }"
+              :class="[
+                'block pr-4 hover:bg-brand-light hover:text-brand transition-colors',
+                cat.depth > 0 ? 'py-1.5 text-xs text-neutral-muted' : 'py-2.5 text-sm font-medium'
+              ]"
             >
-              {{ cat.name }}
+              {{ cat.depth > 0 ? `↳ ${cat.name}` : cat.name }}
             </router-link>
             <div class="border-t border-neutral-border my-1"></div>
             <router-link to="/catalog" @click="closeCatalog" class="block px-4 py-2 text-xs font-bold text-brand hover:bg-brand-light transition-colors">Весь каталог оборудования &rarr;</router-link>
