@@ -9,16 +9,18 @@ import {
   Heading,
   Input,
   Label,
+  Select,
   Switch,
   Text,
 } from "@medusajs/ui"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import type {
   CatalogFiltersState,
   CategoryItem,
   FilterGroup,
   FilterOption,
 } from "../../components/apeks-product-editor"
+import { flattenCategoryTree, getDescendantCategoryIds } from "../../components/category-tree"
 
 const RU_KEY_MAP: Record<string, string> = {
   а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z",
@@ -47,13 +49,25 @@ const CatalogFiltersPage = () => {
   })
   const [newCatName, setNewCatName] = useState("")
   const [newCatHandle, setNewCatHandle] = useState("")
+  const [newCatParentId, setNewCatParentId] = useState("__root__")
+  const [newSubcatName, setNewSubcatName] = useState("")
+  const [newSubcatHandle, setNewSubcatHandle] = useState("")
+  const [pendingSubcats, setPendingSubcats] = useState<Array<{ name: string; handle?: string }>>([])
+
+  const [subcatTargetId, setSubcatTargetId] = useState<string | null>(null)
+  const [inlineSubName, setInlineSubName] = useState("")
+  const [inlineSubHandle, setInlineSubHandle] = useState("")
+
   const [editingCatId, setEditingCatId] = useState<string | null>(null)
   const [editingCatName, setEditingCatName] = useState("")
+  const [editingCatParentId, setEditingCatParentId] = useState("__root__")
   const [loading, setLoading] = useState(true)
   const [savingFilters, setSavingFilters] = useState(false)
   const [busyCat, setBusyCat] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
+
+  const treeCategories = useMemo(() => flattenCategoryTree(categories), [categories])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -104,27 +118,85 @@ const CatalogFiltersPage = () => {
     }
   }
 
+  const handleAddPendingSubcat = () => {
+    const clean = newSubcatName.trim()
+    if (!clean) return
+    setPendingSubcats((prev) => [
+      ...prev,
+      { name: clean, ...(newSubcatHandle.trim() ? { handle: newSubcatHandle.trim() } : {}) },
+    ])
+    setNewSubcatName("")
+    setNewSubcatHandle("")
+  }
+
   const handleCreateCategory = async () => {
-    if (!newCatName.trim()) return
+    const cleanName = newCatName.trim()
+    if (!cleanName) return
+    const extraSub = newSubcatName.trim()
+      ? [{ name: newSubcatName.trim(), ...(newSubcatHandle.trim() ? { handle: newSubcatHandle.trim() } : {}) }]
+      : []
+    const subcategories = [...pendingSubcats, ...extraSub]
+    const parentId = newCatParentId === "__root__" ? null : newCatParentId
+
     await runCategoryAction(
       {
         action: "create_category",
-        category: { name: newCatName.trim(), handle: newCatHandle.trim() || undefined },
+        category: {
+          name: cleanName,
+          handle: newCatHandle.trim() || undefined,
+          parent_category_id: parentId,
+        },
+        subcategories,
       },
-      `Категория «${newCatName.trim()}» создана и добавлена на витрину`
+      subcategories.length > 0
+        ? `Категория «${cleanName}» и ${subcategories.length} подкат. созданы`
+        : parentId
+          ? `Подкатегория «${cleanName}» создана и добавлена на витрину`
+          : `Категория «${cleanName}» создана и добавлена на витрину`
     )
     setNewCatName("")
     setNewCatHandle("")
+    setNewCatParentId("__root__")
+    setNewSubcatName("")
+    setNewSubcatHandle("")
+    setPendingSubcats([])
   }
 
-  const handleSaveCategoryName = async (catId: string) => {
+  const handleCreateSubcategoryForExisting = async (parentCat: CategoryItem) => {
+    const cleanName = inlineSubName.trim()
+    if (!cleanName) return
+    await runCategoryAction(
+      {
+        action: "create_category",
+        category: {
+          name: cleanName,
+          handle: inlineSubHandle.trim() || undefined,
+          parent_category_id: parentCat.id,
+        },
+      },
+      `Подкатегория «${cleanName}» создана внутри «${parentCat.name}»`
+    )
+    setSubcatTargetId(null)
+    setInlineSubName("")
+    setInlineSubHandle("")
+  }
+
+  const handleSaveCategoryEdit = async (catId: string) => {
     if (!editingCatName.trim()) return
     await runCategoryAction(
-      { action: "update_category", category: { id: catId, name: editingCatName.trim() } },
-      "Название категории обновлено"
+      {
+        action: "update_category",
+        category: {
+          id: catId,
+          name: editingCatName.trim(),
+          parent_category_id: editingCatParentId === "__root__" ? null : editingCatParentId,
+        },
+      },
+      "Категория обновлена"
     )
     setEditingCatId(null)
     setEditingCatName("")
+    setEditingCatParentId("__root__")
   }
 
   const handleToggleCategoryActive = async (cat: CategoryItem) => {
@@ -272,96 +344,297 @@ const CatalogFiltersPage = () => {
           </Text>
         </div>
 
-        <div className="px-6 py-4 flex flex-wrap items-end gap-3">
-          <div className="min-w-[220px] flex-1">
-            <Label className="mb-1 block text-xs">Название новой категории</Label>
-            <Input
-              value={newCatName}
-              placeholder="Например: Лазерные сканеры"
-              onChange={(e) => setNewCatName(e.target.value)}
-            />
+        <div className="px-6 py-4 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div className="md:col-span-4">
+              <Label className="mb-1 block text-xs">Название новой категории</Label>
+              <Input
+                value={newCatName}
+                placeholder="Например: Лазерные сканеры"
+                onChange={(e) => setNewCatName(e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-3">
+              <Label className="mb-1 block text-xs">Родительская категория</Label>
+              <Select value={newCatParentId} onValueChange={setNewCatParentId}>
+                <Select.Trigger>
+                  <Select.Value placeholder="Корневая категория" />
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="__root__">Корневая категория</Select.Item>
+                  {treeCategories.map(({ category: cat, depth }) => (
+                    <Select.Item key={cat.id} value={cat.id}>
+                      {`${"— ".repeat(depth)}${cat.name}`}
+                    </Select.Item>
+                  ))}
+                </Select.Content>
+              </Select>
+            </div>
+            <div className="md:col-span-3">
+              <Label className="mb-1 block text-xs">URL handle (опц.)</Label>
+              <Input
+                value={newCatHandle}
+                placeholder="Автоматически"
+                onChange={(e) => setNewCatHandle(e.target.value)}
+              />
+            </div>
+            <div className="md:col-span-2 flex justify-end">
+              <Button
+                type="button"
+                variant="primary"
+                disabled={busyCat || !newCatName.trim()}
+                isLoading={busyCat}
+                onClick={handleCreateCategory}
+              >
+                <Plus /> Создать
+              </Button>
+            </div>
           </div>
-          <div className="min-w-[180px]">
-            <Label className="mb-1 block text-xs">URL handle (опц.)</Label>
-            <Input
-              value={newCatHandle}
-              placeholder="Автоматически"
-              onChange={(e) => setNewCatHandle(e.target.value)}
-            />
+
+          {/* Subcategories builder right inside new category creation */}
+          <div className="rounded-lg border border-dashed bg-ui-bg-subtle p-3.5 space-y-2.5">
+            <div>
+              <Label className="text-xs font-semibold block">
+                Подкатегории для создаваемой категории (опционально)
+              </Label>
+              <Text size="xsmall" className="text-ui-fg-subtle">
+                Можно сразу добавить одну или несколько подкатегорий — они создадутся автоматически вместе с новой категорией.
+              </Text>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[200px] flex-1">
+                <Input
+                  size="small"
+                  value={newSubcatName}
+                  placeholder="Название подкатегории..."
+                  onChange={(e) => setNewSubcatName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault()
+                      handleAddPendingSubcat()
+                    }
+                  }}
+                />
+              </div>
+              <div className="min-w-[160px]">
+                <Input
+                  size="small"
+                  value={newSubcatHandle}
+                  placeholder="Handle подкатегории (опц.)"
+                  onChange={(e) => setNewSubcatHandle(e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                size="small"
+                variant="secondary"
+                disabled={!newSubcatName.trim()}
+                onClick={handleAddPendingSubcat}
+              >
+                <Plus /> Добавить подкатегорию
+              </Button>
+            </div>
+            {pendingSubcats.length > 0 ? (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {pendingSubcats.map((sub, idx) => (
+                  <Badge key={`${sub.name}-${idx}`} color="blue">
+                    <span>
+                      ↳ {sub.name}
+                      {sub.handle ? ` (${sub.handle})` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      className="ml-1.5 hover:opacity-70"
+                      onClick={() =>
+                        setPendingSubcats((prev) => prev.filter((_, itemIdx) => itemIdx !== idx))
+                      }
+                    >
+                      ×
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
           </div>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busyCat || !newCatName.trim()}
-            isLoading={busyCat}
-            onClick={handleCreateCategory}
-          >
-            <Plus /> Создать категорию
-          </Button>
         </div>
 
         <div className="divide-y">
-          {categories.map((cat) => (
-            <div key={cat.id} className="px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                {editingCatId === cat.id ? (
-                  <div className="flex items-center gap-2">
-                    <Input
+          {treeCategories.map(({ category: cat, depth, childrenCount }) => {
+            const blockedParents = editingCatId === cat.id ? getDescendantCategoryIds(categories, cat.id) : null
+            return (
+              <div
+                key={cat.id}
+                style={{ paddingLeft: `${24 + depth * 28}px` }}
+                className={`pr-6 py-3 space-y-2.5 ${depth > 0 ? "bg-ui-bg-subtle/50" : ""}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {editingCatId === cat.id ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          size="small"
+                          value={editingCatName}
+                          onChange={(e) => setEditingCatName(e.target.value)}
+                        />
+                        <div className="w-56">
+                          <Select value={editingCatParentId} onValueChange={setEditingCatParentId}>
+                            <Select.Trigger>
+                              <Select.Value />
+                            </Select.Trigger>
+                            <Select.Content>
+                              <Select.Item value="__root__">Корневая категория</Select.Item>
+                              {treeCategories
+                                .filter(({ category: opt }) => !blockedParents?.has(opt.id))
+                                .map(({ category: opt, depth: optDepth }) => (
+                                  <Select.Item key={opt.id} value={opt.id}>
+                                    {`${"— ".repeat(optDepth)}${opt.name}`}
+                                  </Select.Item>
+                                ))}
+                            </Select.Content>
+                          </Select>
+                        </div>
+                        <Button
+                          type="button"
+                          size="small"
+                          variant="primary"
+                          disabled={busyCat}
+                          onClick={() => handleSaveCategoryEdit(cat.id)}
+                        >
+                          Сохранить
+                        </Button>
+                        <Button
+                          type="button"
+                          size="small"
+                          variant="transparent"
+                          onClick={() => {
+                            setEditingCatId(null)
+                            setEditingCatParentId("__root__")
+                          }}
+                        >
+                          Отмена
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        {depth > 0 ? (
+                          <span className="text-ui-fg-muted text-xs font-mono">↳</span>
+                        ) : null}
+                        <Text size="small" weight="plus">
+                          {cat.name}
+                        </Text>
+                        <Badge color="grey">{cat.handle}</Badge>
+                        {childrenCount > 0 ? (
+                          <Badge color="blue">Подкатегорий: {childrenCount}</Badge>
+                        ) : null}
+                        <Badge color={cat.is_active === false ? "red" : "green"}>
+                          {cat.is_active === false ? "Скрыта" : "Активна"}
+                        </Badge>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
                       size="small"
-                      value={editingCatName}
-                      onChange={(e) => setEditingCatName(e.target.value)}
-                    />
-                    <Button type="button" size="small" variant="primary" onClick={() => handleSaveCategoryName(cat.id)}>
-                      Сохранить
+                      variant="secondary"
+                      disabled={busyCat}
+                      onClick={() => {
+                        if (subcatTargetId === cat.id) {
+                          setSubcatTargetId(null)
+                        } else {
+                          setSubcatTargetId(cat.id)
+                          setInlineSubName("")
+                          setInlineSubHandle("")
+                        }
+                      }}
+                    >
+                      <Plus /> Подкатегория
                     </Button>
-                    <Button type="button" size="small" variant="transparent" onClick={() => setEditingCatId(null)}>
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="secondary"
+                      disabled={busyCat}
+                      onClick={() => {
+                        setEditingCatId(cat.id)
+                        setEditingCatName(cat.name)
+                        setEditingCatParentId(cat.parent_category_id || "__root__")
+                      }}
+                    >
+                      Изменить
+                    </Button>
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="secondary"
+                      disabled={busyCat}
+                      onClick={() => handleToggleCategoryActive(cat)}
+                    >
+                      {cat.is_active === false ? "Включить" : "Скрыть"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="transparent"
+                      disabled={busyCat}
+                      onClick={() => handleDeleteCategory(cat)}
+                    >
+                      <Trash />
+                    </Button>
+                  </div>
+                </div>
+
+                {subcatTargetId === cat.id ? (
+                  <div className="flex flex-wrap items-end gap-2 rounded-lg border bg-ui-bg-base p-3">
+                    <div className="min-w-[200px] flex-1">
+                      <Label className="mb-1 block text-xs">
+                        Новая подкатегория для «{cat.name}»
+                      </Label>
+                      <Input
+                        size="small"
+                        value={inlineSubName}
+                        placeholder="Название подкатегории..."
+                        onChange={(e) => setInlineSubName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault()
+                            void handleCreateSubcategoryForExisting(cat)
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-[160px]">
+                      <Label className="mb-1 block text-xs">URL handle (опц.)</Label>
+                      <Input
+                        size="small"
+                        value={inlineSubHandle}
+                        placeholder="Автоматически"
+                        onChange={(e) => setInlineSubHandle(e.target.value)}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="primary"
+                      disabled={busyCat || !inlineSubName.trim()}
+                      isLoading={busyCat}
+                      onClick={() => handleCreateSubcategoryForExisting(cat)}
+                    >
+                      Создать подкатегорию
+                    </Button>
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="transparent"
+                      onClick={() => setSubcatTargetId(null)}
+                    >
                       Отмена
                     </Button>
                   </div>
-                ) : (
-                  <>
-                    <Text size="small" weight="plus">{cat.name}</Text>
-                    <Badge color="grey">{cat.handle}</Badge>
-                    <Badge color={cat.is_active === false ? "red" : "green"}>
-                      {cat.is_active === false ? "Скрыта" : "Активна"}
-                    </Badge>
-                  </>
-                )}
+                ) : null}
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="small"
-                  variant="secondary"
-                  disabled={busyCat}
-                  onClick={() => {
-                    setEditingCatId(cat.id)
-                    setEditingCatName(cat.name)
-                  }}
-                >
-                  Переименовать
-                </Button>
-                <Button
-                  type="button"
-                  size="small"
-                  variant="secondary"
-                  disabled={busyCat}
-                  onClick={() => handleToggleCategoryActive(cat)}
-                >
-                  {cat.is_active === false ? "Включить" : "Скрыть"}
-                </Button>
-                <Button
-                  type="button"
-                  size="small"
-                  variant="transparent"
-                  disabled={busyCat}
-                  onClick={() => handleDeleteCategory(cat)}
-                >
-                  <Trash />
-                </Button>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </Container>
 
@@ -466,13 +739,13 @@ const CatalogFiltersPage = () => {
                   Привязка к категориям ({grp.categoryHandles.length === 0 ? "для всех категорий" : `выбрано: ${grp.categoryHandles.length}`})
                 </Label>
                 <div className="flex flex-wrap gap-2">
-                  {categories.map((cat) => (
+                  {treeCategories.map(({ category: cat, depth }) => (
                     <Label key={cat.id} className="flex items-center gap-1.5 text-xs border rounded px-2.5 py-1 cursor-pointer">
                       <Checkbox
                         checked={grp.categoryHandles.includes(cat.handle)}
                         onCheckedChange={() => toggleGroupCategory(gIdx, cat.handle)}
                       />
-                      <span>{cat.name}</span>
+                      <span>{depth > 0 ? `↳ ${cat.name}` : cat.name}</span>
                     </Label>
                   ))}
                 </div>

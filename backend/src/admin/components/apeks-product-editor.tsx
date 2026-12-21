@@ -8,11 +8,13 @@ import {
   Heading,
   Input,
   Label,
+  Select,
   Switch,
   Text,
   Textarea,
 } from "@medusajs/ui"
-import { type ChangeEvent, type DragEvent, useEffect, useState } from "react"
+import { type ChangeEvent, type DragEvent, useEffect, useMemo, useState } from "react"
+import { flattenCategoryTree } from "./category-tree"
 
 export type FilterOption = {
   id: string
@@ -42,6 +44,8 @@ export type CategoryItem = {
   name: string
   handle: string
   is_active?: boolean
+  rank?: number | null
+  parent_category_id?: string | null
 }
 
 export type PromoFeature = { title: string; text: string }
@@ -441,6 +445,10 @@ export const ApeksProductEditor = ({
   const [brochureProgress, setBrochureProgress] = useState(0)
   const [creatingCat, setCreatingCat] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState("")
+  const [newCategoryParentId, setNewCategoryParentId] = useState("__root__")
+  const [newSubcatDraft, setNewSubcatDraft] = useState("")
+  const [newSubcatList, setNewSubcatList] = useState<string[]>([])
+  const treeCategories = useMemo(() => flattenCategoryTree(categories), [categories])
   const [discountInput, setDiscountInput] = useState<string>(
     initialState.discount_percent ? String(initialState.discount_percent) : ""
   )
@@ -563,9 +571,21 @@ export const ApeksProductEditor = ({
     }
   }
 
+  const addInlineSubcatDraft = () => {
+    const clean = newSubcatDraft.trim()
+    if (!clean) return
+    setNewSubcatList((prev) => [...prev, clean])
+    setNewSubcatDraft("")
+  }
+
   const handleCreateCategoryInline = async () => {
     const name = newCategoryName.trim()
     if (!name) return
+    const pendingSub = newSubcatDraft.trim()
+    const subcategories = [
+      ...newSubcatList,
+      ...(pendingSub ? [pendingSub] : []),
+    ]
     setCreatingCat(true)
     setError("")
     try {
@@ -573,18 +593,33 @@ export const ApeksProductEditor = ({
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "create_category", category: { name } }),
+        body: JSON.stringify({
+          action: "create_category",
+          category: {
+            name,
+            parent_category_id: newCategoryParentId === "__root__" ? null : newCategoryParentId,
+          },
+          subcategories,
+        }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.message || "Не удалось создать категорию")
       const createdId = json.created?.id
+      const createdSubIds: string[] = Array.isArray(json.created_subcategories)
+        ? json.created_subcategories.map((c: any) => c?.id).filter(Boolean)
+        : []
       setNewCategoryName("")
+      setNewCategoryParentId("__root__")
+      setNewSubcatDraft("")
+      setNewSubcatList([])
       if (onCategoriesRefresh) await onCategoriesRefresh()
-      if (createdId) {
-        setForm((prev) => ({
-          ...prev,
-          category_ids: prev.category_ids.includes(createdId) ? prev.category_ids : [...prev.category_ids, createdId],
-        }))
+      const idsToAdd = [createdId, ...createdSubIds].filter(Boolean) as string[]
+      if (idsToAdd.length > 0) {
+        setForm((prev) => {
+          const nextIds = new Set(prev.category_ids)
+          for (const id of idsToAdd) nextIds.add(id)
+          return { ...prev, category_ids: Array.from(nextIds) }
+        })
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка создания категории")
@@ -715,6 +750,115 @@ export const ApeksProductEditor = ({
     }))
   }
 
+  const renderCategorySelectorContent = () => (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        {treeCategories.map(({ category: cat, depth }) => (
+          <Label
+            key={cat.id}
+            style={{ marginLeft: depth > 0 ? `${Math.min(depth, 3) * 12}px` : undefined }}
+            className={`flex items-center gap-2 text-xs border rounded-md px-3 py-1.5 cursor-pointer ${
+              depth > 0 ? "bg-ui-bg-subtle border-dashed" : ""
+            }`}
+          >
+            <Checkbox
+              checked={form.category_ids.includes(cat.id)}
+              onCheckedChange={() => toggleCategory(cat.id)}
+            />
+            <span>{depth > 0 ? `↳ ${cat.name}` : cat.name}</span>
+          </Label>
+        ))}
+      </div>
+
+      <div className="rounded-lg border border-dashed p-3 space-y-2.5 bg-ui-bg-subtle">
+        <Text size="xsmall" weight="plus">
+          Создать категорию или подкатегорию
+        </Text>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+          <div className="md:col-span-5">
+            <Input
+              size="small"
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              placeholder="Название категории или подкатегории..."
+            />
+          </div>
+          <div className="md:col-span-4">
+            <Select value={newCategoryParentId} onValueChange={setNewCategoryParentId}>
+              <Select.Trigger>
+                <Select.Value placeholder="Корневая категория" />
+              </Select.Trigger>
+              <Select.Content>
+                <Select.Item value="__root__">Корневая категория</Select.Item>
+                {treeCategories.map(({ category: cat, depth }) => (
+                  <Select.Item key={cat.id} value={cat.id}>
+                    {`${"— ".repeat(depth)}${cat.name}`}
+                  </Select.Item>
+                ))}
+              </Select.Content>
+            </Select>
+          </div>
+          <div className="md:col-span-3 flex justify-end">
+            <Button
+              type="button"
+              size="small"
+              variant="secondary"
+              disabled={creatingCat || !newCategoryName.trim()}
+              isLoading={creatingCat}
+              onClick={handleCreateCategoryInline}
+            >
+              <Plus /> Создать
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-1.5 pt-1 border-t border-ui-border-base/60">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex-1 min-w-[200px]">
+              <Input
+                size="small"
+                value={newSubcatDraft}
+                onChange={(e) => setNewSubcatDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    addInlineSubcatDraft()
+                  }
+                }}
+                placeholder="Подкатегория для создаваемой категории (опц.)..."
+              />
+            </div>
+            <Button
+              type="button"
+              size="small"
+              variant="transparent"
+              disabled={!newSubcatDraft.trim()}
+              onClick={addInlineSubcatDraft}
+            >
+              <Plus /> Добавить подкатегорию
+            </Button>
+          </div>
+          {newSubcatList.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {newSubcatList.map((subName, sIdx) => (
+                <Badge key={`${subName}-${sIdx}`} color="blue">
+                  <span>↳ {subName}</span>
+                  <button
+                    type="button"
+                    className="ml-1.5 hover:opacity-70"
+                    onClick={() => setNewSubcatList((prev) => prev.filter((_, i) => i !== sIdx))}
+                  >
+                    ×
+                  </button>
+                </Badge>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+
   const productLiveUrl = storefrontUrl && (form.apeks_slug || form.handle)
     ? `${storefrontUrl.replace(/\/$/, "")}/product/${form.apeks_slug || form.handle}`
     : ""
@@ -843,36 +987,8 @@ export const ApeksProductEditor = ({
 
           {/* Categories */}
           <div className="px-6 py-4 space-y-3">
-            <Label className="text-xs font-semibold block">Категории товара (синхронизированы с каталогом)</Label>
-            <div className="flex flex-wrap gap-3">
-              {categories.map((cat) => (
-                <Label key={cat.id} className="flex items-center gap-2 text-xs border rounded-md px-3 py-1.5 cursor-pointer">
-                  <Checkbox
-                    checked={form.category_ids.includes(cat.id)}
-                    onCheckedChange={() => toggleCategory(cat.id)}
-                  />
-                  <span>{cat.name}</span>
-                </Label>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 pt-1 max-w-md">
-              <Input
-                size="small"
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="Создать новую категорию..."
-              />
-              <Button
-                type="button"
-                size="small"
-                variant="secondary"
-                disabled={creatingCat || !newCategoryName.trim()}
-                isLoading={creatingCat}
-                onClick={handleCreateCategoryInline}
-              >
-                <Plus /> Добавить категорию
-              </Button>
-            </div>
+            <Label className="text-xs font-semibold block">Категории и подкатегории товара (синхронизированы с каталогом)</Label>
+            {renderCategorySelectorContent()}
           </div>
 
           {/* Images */}
@@ -962,13 +1078,9 @@ export const ApeksProductEditor = ({
               </Label>
             </div>
           </div>
-          <div className="px-6 py-4 flex flex-wrap gap-3">
-            {categories.map((cat) => (
-              <Label key={cat.id} className="flex items-center gap-2 text-xs border rounded-md px-3 py-1.5 cursor-pointer">
-                <Checkbox checked={form.category_ids.includes(cat.id)} onCheckedChange={() => toggleCategory(cat.id)} />
-                <span>{cat.name}</span>
-              </Label>
-            ))}
+          <div className="px-6 py-4">
+            <Label className="mb-2 block text-xs font-semibold">Категории и подкатегории товара</Label>
+            {renderCategorySelectorContent()}
           </div>
         </Container>
       )}

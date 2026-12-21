@@ -16,6 +16,8 @@ export interface ExportCategoryEntry {
   handle: string
   is_active?: boolean
   rank?: number
+  parent_category_id?: string | null
+  parent_handle?: string | null
 }
 
 export interface ExportProductEntry extends ReturnType<typeof Object> {
@@ -189,19 +191,21 @@ export async function exportApeksCatalog(container: MedusaContainer): Promise<Ap
   ])
 
   const catById = new Map<string, any>()
+  for (const c of rawCats || []) {
+    catById.set(c.id, c)
+  }
   const categories: ExportCategoryEntry[] = (rawCats || [])
     .slice()
     .sort((a: any, b: any) => (a.rank ?? 999) - (b.rank ?? 999))
-    .map((c: any) => {
-      catById.set(c.id, c)
-      return {
-        id: c.id,
-        name: c.name,
-        handle: c.handle,
-        is_active: c.is_active !== false,
-        rank: c.rank ?? 0,
-      }
-    })
+    .map((c: any) => ({
+      id: c.id,
+      name: c.name,
+      handle: c.handle,
+      is_active: c.is_active !== false,
+      rank: c.rank ?? 0,
+      parent_category_id: c.parent_category_id || null,
+      parent_handle: c.parent_category_id ? catById.get(c.parent_category_id)?.handle || null : null,
+    }))
 
   const enrichedProducts: ExportProductEntry[] = products.map((p: any) => {
     const cids: string[] = Array.isArray(p.category_ids) ? p.category_ids : []
@@ -460,6 +464,11 @@ export async function importApeksCatalog(
     if (nameKey && catIdByName.has(nameKey)) return catIdByName.get(nameKey)!
     if (!entry.name?.trim()) return null
 
+    const resolvedParentId =
+      (entry.parent_category_id && catIdById.get(entry.parent_category_id)) ||
+      (entry.parent_handle && catIdByHandle.get(String(entry.parent_handle).trim().toLowerCase())) ||
+      null
+
     const { result } = await createProductCategoriesWorkflow(container).run({
       input: {
         product_categories: [
@@ -468,12 +477,14 @@ export async function importApeksCatalog(
             handle: handle || slugifyRu(entry.name),
             is_active: entry.is_active !== false,
             rank: entry.rank ?? 0,
+            ...(resolvedParentId ? { parent_category_id: resolvedParentId } : {}),
           },
         ],
       },
     })
     const created = result[0]
     if (created?.id) {
+      if (entry.id) catIdById.set(entry.id, created.id)
       catIdById.set(created.id, created.id)
       catIdByHandle.set(created.handle.toLowerCase(), created.id)
       catIdByName.set(created.name.trim().toLowerCase(), created.id)
@@ -483,7 +494,12 @@ export async function importApeksCatalog(
     return null
   }
 
-  for (const cat of parsedCategories) {
+  // Create root categories before nested subcategories so parent IDs resolve cleanly
+  const orderedCategories = [
+    ...parsedCategories.filter((c) => !c.parent_category_id && !c.parent_handle),
+    ...parsedCategories.filter((c) => c.parent_category_id || c.parent_handle),
+  ]
+  for (const cat of orderedCategories) {
     await ensureCat(cat)
   }
 
