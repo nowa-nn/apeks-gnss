@@ -70,6 +70,7 @@ export type KitConfigState = {
   basePrice?: number
   addons: KitAddonRow[]
   fullPrice?: number | null
+  full_price_custom?: boolean
   hasBonusPole?: boolean
   bonusPoleText?: string | null
   variants?: KitVariantRow[]
@@ -188,7 +189,11 @@ export function normalizeFormState(raw: Partial<ApeksProductFormState>): ApeksPr
     mode: "addons",
     basePrice,
     addons,
-    fullPrice: kc?.fullPrice !== undefined && kc?.fullPrice !== null ? Number(kc.fullPrice) : null,
+    fullPrice:
+      kc?.full_price_custom === true && kc?.fullPrice !== undefined && kc?.fullPrice !== null
+        ? Number(kc.fullPrice)
+        : null,
+    full_price_custom: Boolean(kc?.full_price_custom === true && kc?.fullPrice),
     hasBonusPole: Boolean(kc?.hasBonusPole),
     bonusPoleText: kc?.bonusPoleText || "Карбоновая веха 2.2 м в подарок",
   }
@@ -470,13 +475,24 @@ export const ApeksProductEditor = ({
       ? Math.max(1, Math.min(99, Math.round(((form.old_price - effectiveBasePrice) / form.old_price) * 100)))
       : 0
 
+  const addonsSum = (form.kit_config.addons || []).reduce(
+    (sum, a) => sum + Math.max(0, Math.round(Number(a.price) || 0)),
+    0
+  )
+
   const setBasePriceEverywhere = (nextPrice: number, nextOldPrice: number | null) => {
     const cleanPrice = Math.max(0, Math.round(nextPrice))
     setForm((prev) => ({
       ...prev,
       price: cleanPrice,
       old_price: nextOldPrice,
-      kit_config: { ...prev.kit_config, basePrice: cleanPrice },
+      kit_config: {
+        ...prev.kit_config,
+        basePrice: cleanPrice,
+        // Changing base price resets stale custom bundle override so full kit recalculates as base + addons
+        fullPrice: null,
+        full_price_custom: false,
+      },
     }))
   }
 
@@ -499,7 +515,12 @@ export const ApeksProductEditor = ({
         price: discountedBase,
         old_price: originalBase,
         discount_percent: pct,
-        kit_config: { ...prev.kit_config, basePrice: discountedBase },
+        kit_config: {
+          ...prev.kit_config,
+          basePrice: discountedBase,
+          fullPrice: null,
+          full_price_custom: false,
+        },
       }
     })
   }
@@ -515,7 +536,12 @@ export const ApeksProductEditor = ({
         price: restoredBase,
         old_price: null,
         discount_percent: null,
-        kit_config: { ...prev.kit_config, basePrice: restoredBase },
+        kit_config: {
+          ...prev.kit_config,
+          basePrice: restoredBase,
+          fullPrice: null,
+          full_price_custom: false,
+        },
       }
     })
   }
@@ -642,7 +668,8 @@ export const ApeksProductEditor = ({
         mode: "addons",
         basePrice: effectiveBasePrice,
         addons: form.kit_config.addons || [],
-        fullPrice: form.kit_config.fullPrice ?? null,
+        fullPrice: form.kit_config.full_price_custom ? (form.kit_config.fullPrice ?? null) : null,
+        full_price_custom: Boolean(form.kit_config.full_price_custom && form.kit_config.fullPrice),
         hasBonusPole: Boolean(form.kit_config.hasBonusPole),
         bonusPoleText: form.kit_config.bonusPoleText || "Карбоновая веха 2.2 м в подарок",
       }
@@ -1255,14 +1282,20 @@ export const ApeksProductEditor = ({
             </div>
             {(form.kit_config.addons || []).length >= 2 ? (
               <div>
-                <Label className="mb-1 block text-xs">Спец-цена при выборе всех опций (₽, опц.)</Label>
+                <Label className="mb-1 block text-xs">
+                  Спец-цена за все опции (₽, по умолчанию: {formatRub(effectiveBasePrice + addonsSum)})
+                </Label>
                 <NumericPriceInput
-                  value={form.kit_config.fullPrice}
-                  placeholder="Пусто = сумма базовой и всех опций"
+                  value={form.kit_config.full_price_custom ? form.kit_config.fullPrice : null}
+                  placeholder={`Авто: ${formatRub(effectiveBasePrice + addonsSum)}`}
                   onChangeNumber={(nextVal) =>
                     setForm((p) => ({
                       ...p,
-                      kit_config: { ...p.kit_config, fullPrice: nextVal },
+                      kit_config: {
+                        ...p.kit_config,
+                        fullPrice: nextVal && nextVal > 0 ? nextVal : null,
+                        full_price_custom: Boolean(nextVal && nextVal > 0),
+                      },
                     }))
                   }
                 />

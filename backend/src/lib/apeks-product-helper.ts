@@ -40,6 +40,7 @@ export interface KitConfigInput {
   software?: { enabled: boolean; name: string; price: number } | null
   controller?: { enabled: boolean; name: string; price: number } | null
   fullPrice?: number | null
+  full_price_custom?: boolean
   hasBonusPole?: boolean
   bonusPoleText?: string | null
   variants?: KitVariantInput[]
@@ -208,18 +209,28 @@ export function hydrateApeksProduct(remote: any) {
   const ctrlVar = variants.find((v: any) => String(v.sku || "").endsWith("-controller"))
   const fullVar = variants.find((v: any) => String(v.sku || "").endsWith("-full"))
 
-  const resolveAddonPriceFromVariants = (idx: number, addon: KitAddonInput, baseAmt: number): number => {
+  const resolveAddonPriceFromVariants = (
+    idx: number,
+    addon: KitAddonInput,
+    baseAmt: number,
+    preferSavedDelta: boolean
+  ): number => {
+    const savedDelta = Math.max(0, Math.round(Number(addon.price) || 0))
+    if (preferSavedDelta) return savedDelta
     const bitMask = 1 << idx
     const byMask = variants.find((v: any) => kitMasks[String(v.sku || "")] === bitMask)
     if (byMask) return Math.max(0, getRubAmount(byMask) - baseAmt)
     if (addon.id === "addon-software" && swVar) return Math.max(0, getRubAmount(swVar) - baseAmt)
     if (addon.id === "addon-controller" && ctrlVar) return Math.max(0, getRubAmount(ctrlVar) - baseAmt)
-    return Math.max(0, Math.round(Number(addon.price) || 0))
+    return savedDelta
   }
 
   if (meta.kit_config && typeof meta.kit_config === "object") {
     const savedCfg = meta.kit_config as KitConfigInput
     if (savedCfg.mode === "addons") {
+      // If basePrice drifted via direct variant edit, keep explicit addon deltas intact.
+      const preferSavedDelta =
+        typeof savedCfg.basePrice === "number" && savedCfg.basePrice !== basePrice
       let resolvedAddons: KitAddonInput[] = []
       if (Array.isArray(savedCfg.addons)) {
         resolvedAddons = savedCfg.addons
@@ -227,24 +238,32 @@ export function hydrateApeksProduct(remote: any) {
           .map((a, idx) => ({
             id: String(a.id || `addon-${idx + 1}`),
             name: String(a.name).trim(),
-            price: resolveAddonPriceFromVariants(idx, a, basePrice),
+            price: resolveAddonPriceFromVariants(idx, a, basePrice, preferSavedDelta),
           }))
       } else {
         if (savedCfg.software?.enabled && savedCfg.software?.name) {
           resolvedAddons.push({
             id: "addon-software",
             name: savedCfg.software.name,
-            price: swVar ? Math.max(0, getRubAmount(swVar) - basePrice) : (savedCfg.software.price ?? 20000),
+            price: swVar && !preferSavedDelta
+              ? Math.max(0, getRubAmount(swVar) - basePrice)
+              : (savedCfg.software.price ?? 20000),
           })
         }
         if (savedCfg.controller?.enabled && savedCfg.controller?.name) {
           resolvedAddons.push({
             id: "addon-controller",
             name: savedCfg.controller.name,
-            price: ctrlVar ? Math.max(0, getRubAmount(ctrlVar) - basePrice) : (savedCfg.controller.price ?? 40000),
+            price: ctrlVar && !preferSavedDelta
+              ? Math.max(0, getRubAmount(ctrlVar) - basePrice)
+              : (savedCfg.controller.price ?? 40000),
           })
         }
       }
+      const hasCustomFullPrice =
+        savedCfg.full_price_custom === true &&
+        typeof savedCfg.fullPrice === "number" &&
+        savedCfg.fullPrice > 0
       kitConfig = {
         mode: "addons",
         basePrice,
@@ -255,7 +274,8 @@ export function hydrateApeksProduct(remote: any) {
         controller: resolvedAddons.find((a) => a.id === "addon-controller")
           ? { enabled: true, name: resolvedAddons.find((a) => a.id === "addon-controller")!.name, price: resolvedAddons.find((a) => a.id === "addon-controller")!.price }
           : null,
-        fullPrice: fullVar ? getRubAmount(fullVar) : (savedCfg.fullPrice ?? null),
+        fullPrice: hasCustomFullPrice ? Math.round(Number(savedCfg.fullPrice)) : null,
+        full_price_custom: hasCustomFullPrice,
         hasBonusPole: savedCfg.hasBonusPole !== undefined
           ? Boolean(savedCfg.hasBonusPole)
           : Boolean(fallback.hasBonusPole || fallback.kitOptions?.bonusPole),
@@ -319,7 +339,8 @@ export function hydrateApeksProduct(remote: any) {
         controller: legacyAddons.find((a) => a.id === "addon-controller")
           ? { enabled: true, name: legacyAddons.find((a) => a.id === "addon-controller")!.name, price: legacyAddons.find((a) => a.id === "addon-controller")!.price }
           : null,
-        fullPrice: fullVar ? getRubAmount(fullVar) : null,
+        fullPrice: null,
+        full_price_custom: false,
         hasBonusPole: Boolean(fallback.hasBonusPole || fallback.kitOptions?.bonusPole),
         bonusPoleText: fallback.kitOptions?.bonusPole || "карбоновая веха 2.2 м в подарок",
       }
@@ -471,7 +492,10 @@ function buildVariantsAndMeta(
 
     const effBase = cfg?.basePrice !== undefined ? Math.max(0, Math.round(Number(cfg.basePrice) || 0)) : basePrice
     const fullPriceOverride =
-      cfg?.fullPrice !== undefined && cfg?.fullPrice !== null && Number(cfg.fullPrice) > 0
+      cfg?.full_price_custom === true &&
+      cfg?.fullPrice !== undefined &&
+      cfg?.fullPrice !== null &&
+      Number(cfg.fullPrice) > 0
         ? Math.round(Number(cfg.fullPrice))
         : null
 
@@ -543,6 +567,7 @@ function buildVariantsAndMeta(
       software: swAddon ? { enabled: true, name: swAddon.name, price: swAddon.price } : null,
       controller: ctrlAddon ? { enabled: true, name: ctrlAddon.name, price: ctrlAddon.price } : null,
       fullPrice: fullPriceOverride,
+      full_price_custom: fullPriceOverride !== null,
       hasBonusPole: Boolean(cfg?.hasBonusPole),
       bonusPoleText: cfg?.bonusPoleText?.trim() || "Карбоновая веха 2.2 м в подарок",
     }
