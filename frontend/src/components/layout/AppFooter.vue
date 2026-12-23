@@ -81,6 +81,7 @@
           <h4 class="font-bold text-white uppercase text-[11px] tracking-wider">О компании</h4>
           <ul class="space-y-1.5 text-slate-400">
             <li><router-link to="/partners" class="hover:text-white transition">Партнерам и дилерам</router-link></li>
+            <li><router-link to="/delivery" class="hover:text-white transition">Доставка и возврат</router-link></li>
             <li><router-link to="/privacy" class="hover:text-white transition">Политика конфиденциальности</router-link></li>
             <li><router-link to="/offer" class="hover:text-white transition">Публичная оферта</router-link></li>
             <li><router-link to="/news" class="hover:text-white transition">Новости компании</router-link></li>
