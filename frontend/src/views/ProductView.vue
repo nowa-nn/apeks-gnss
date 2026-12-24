@@ -180,6 +180,12 @@ const activeDiscountPercent = computed(() => {
   return calcDiscountPercent(totalPrice.value, totalOldPrice.value, product.value.discountPercent);
 });
 
+const safeQuantity = computed(() => Math.max(1, Number(quantity.value) || 1));
+
+const displayTotalPrice = computed(() => (totalPrice.value || 0) * safeQuantity.value);
+
+const displayTotalOldPrice = computed(() => (totalOldPrice.value || 0) * safeQuantity.value);
+
 const isFullKit = computed(() => {
   if (kitAddonsList.value.length === 0) return true;
   return selectedAddonIndices.value.length === kitAddonsList.value.length;
@@ -615,10 +621,10 @@ watch(
             <!-- Price & Discount Badge -->
             <div class="flex items-baseline flex-wrap gap-x-3 gap-y-1">
               <span class="text-xl sm:text-2xl font-bold text-neutral-dark">
-                {{ formatRub(totalPrice) }}
+                {{ formatRub(displayTotalPrice) }}
               </span>
-              <span v-if="totalOldPrice > totalPrice" class="text-sm sm:text-base text-neutral-muted line-through">
-                {{ formatRub(totalOldPrice) }}
+              <span v-if="displayTotalOldPrice > displayTotalPrice" class="text-sm sm:text-base text-neutral-muted line-through">
+                {{ formatRub(displayTotalOldPrice) }}
               </span>
               <span
                 v-if="activeDiscountPercent > 0"
@@ -626,7 +632,10 @@ watch(
               >
                 -{{ activeDiscountPercent }}%
               </span>
-              <span v-if="!isVariantsMode && hasAnySelectedAddon" class="text-xs text-neutral-muted">
+              <span v-if="safeQuantity > 1" class="text-xs text-neutral-muted">
+                ({{ safeQuantity }} × {{ formatRub(totalPrice) }}<template v-if="!isVariantsMode && hasAnySelectedAddon">, базовая: {{ formatRub(product.price) }}</template>)
+              </span>
+              <span v-else-if="!isVariantsMode && hasAnySelectedAddon" class="text-xs text-neutral-muted">
                 (базовая: {{ formatRub(product.price) }})
               </span>
             </div>
