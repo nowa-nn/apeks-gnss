@@ -1840,7 +1840,6 @@ export const products = reactive([
   {
     "id": 11,
     "slug": "apeks_cs5i",
-    "preserveWhenMissingFromMedusa": true,
     "aliases": [
       "cs5i",
       "cs5i-controller",
