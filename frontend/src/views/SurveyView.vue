@@ -1,9 +1,8 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue';
-import { submitLead } from '../lib/medusa.js';
+import { fetchSurveyStatus, submitSurvey } from '../lib/medusa.js';
 
 const STORAGE_KEY = 'apeks_survey_submission';
-const COUNTER_KEY = 'apeks_survey_counter';
 const COOKIE_KEY = 'apeks_survey_number';
 
 const QUESTIONS = [
@@ -110,6 +109,7 @@ const errorMessage = ref('');
 const missingQuestionId = ref('');
 const showSuccessModal = ref(false);
 const savedSubmission = ref(null);
+const surveyClosed = ref(false);
 
 function readCookie(name) {
   try {
@@ -127,6 +127,24 @@ function writeCookie(name, value, days = 365) {
   } catch {
     // ignore cookie errors
   }
+}
+
+function eraseCookie(name) {
+  try {
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
+  } catch {
+    // ignore cookie errors
+  }
+}
+
+function clearSavedSubmission() {
+  savedSubmission.value = null;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  eraseCookie(COOKIE_KEY);
 }
 
 function loadSavedSubmission() {
@@ -148,23 +166,34 @@ function loadSavedSubmission() {
       number: Number(cookieNumber) || cookieNumber,
       telegram: '',
       submittedAt: null,
+      resetAt: null,
     };
   }
 }
 
-function nextRespondentNumber() {
-  if (savedSubmission.value?.number) {
-    return savedSubmission.value.number;
-  }
-  let nextNum = 1;
+async function syncSurveyStatus() {
   try {
-    const prev = Number(localStorage.getItem(COUNTER_KEY) || '0');
-    nextNum = (Number.isFinite(prev) && prev > 0 ? prev : 0) + 1;
-    localStorage.setItem(COUNTER_KEY, String(nextNum));
-  } catch {
-    nextNum = 1;
+    const status = await fetchSurveyStatus();
+    if (!status || status.enabled === false) {
+      surveyClosed.value = true;
+      return;
+    }
+    surveyClosed.value = false;
+    if (savedSubmission.value) {
+      const savedNum = Number(savedSubmission.value.number) || 0;
+      const serverCount = Number(status.counter) || 0;
+      const savedResetAt = savedSubmission.value.resetAt || null;
+      const serverResetAt = status.reset_at || null;
+      // Clear stale test state automatically if the admin reset the counter to 0.
+      if ((serverResetAt && savedResetAt !== serverResetAt) || savedNum > serverCount) {
+        clearSavedSubmission();
+      }
+    }
+  } catch (err) {
+    if (err?.status === 404 || err?.status === 410) {
+      surveyClosed.value = true;
+    }
   }
-  return nextNum;
 }
 
 function persistSubmission(record) {
@@ -186,6 +215,7 @@ function handleKeydown(e) {
 onMounted(() => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
   loadSavedSubmission();
+  syncSurveyStatus();
   document.addEventListener('keydown', handleKeydown);
 });
 
@@ -196,6 +226,16 @@ onUnmounted(() => {
 async function handleSubmit() {
   errorMessage.value = '';
   missingQuestionId.value = '';
+
+  if (surveyClosed.value) {
+    errorMessage.value = 'Акция завершена. Приём анкет закрыт.';
+    return;
+  }
+
+  if (savedSubmission.value?.number) {
+    showSuccessModal.value = true;
+    return;
+  }
 
   const missingQuestion = QUESTIONS.find((q) => !answers.value[q.id]);
   if (missingQuestion) {
@@ -217,40 +257,40 @@ async function handleSubmit() {
     return;
   }
 
+  const normalizedTg = tgValue.startsWith('@') ? tgValue : `@${tgValue}`;
   isSubmitting.value = true;
   try {
-    const respondentNumber = nextRespondentNumber();
-    const fields = [
-      { label: 'Порядковый номер участника', value: `№ ${respondentNumber}` },
-      { label: 'Никнейм Telegram', value: tgValue.startsWith('@') ? tgValue : `@${tgValue}` },
-      ...QUESTIONS.map((q) => {
-        const selected = answers.value[q.id];
-        const extra = selected === 'Другое' && customNotes.value[q.id]?.trim()
-          ? ` (${customNotes.value[q.id].trim()})`
-          : '';
-        return {
-          label: q.title,
-          value: `${selected}${extra}`,
-        };
-      }),
-    ];
+    const formattedAnswers = QUESTIONS.map((q) => {
+      const selected = answers.value[q.id];
+      const extra = selected === 'Другое' && customNotes.value[q.id]?.trim()
+        ? customNotes.value[q.id].trim()
+        : '';
+      return {
+        id: q.id,
+        question: q.title,
+        answer: selected,
+        ...(extra ? { note: extra } : {}),
+      };
+    });
 
-    await submitLead({
-      eventType: 'survey',
-      eventTitle: `Анкета участника № ${respondentNumber}`,
-      formSource: 'Страница анкеты (/survey)',
-      topic: 'Анкета специалиста геодезии',
+    const result = await submitSurvey({
+      telegram: normalizedTg,
+      consent: true,
       pageUrl: typeof window !== 'undefined' ? window.location.href : '',
-      fields,
+      answers: formattedAnswers,
     });
 
     persistSubmission({
-      number: respondentNumber,
-      telegram: tgValue.startsWith('@') ? tgValue : `@${tgValue}`,
-      submittedAt: new Date().toISOString(),
+      number: result.participant_number,
+      telegram: result.telegram || normalizedTg,
+      submittedAt: result.submitted_at || new Date().toISOString(),
+      resetAt: result.reset_at || null,
     });
     showSuccessModal.value = true;
   } catch (err) {
+    if (err?.status === 404 || err?.status === 410) {
+      surveyClosed.value = true;
+    }
     errorMessage.value = err?.message || 'Не удалось отправить анкету. Попробуйте еще раз.';
   } finally {
     isSubmitting.value = false;
@@ -294,8 +334,35 @@ async function handleSubmit() {
         </span>
       </div>
 
+      <!-- Closed / Ended Promo State -->
+      <div
+        v-if="surveyClosed"
+        class="bg-white rounded-xl border border-neutral-border p-6 sm:p-8 shadow-xs text-center space-y-4"
+      >
+        <h1 class="text-xl font-extrabold text-[#0B2530]">
+          Приём анкет завершён
+        </h1>
+        <p class="text-sm text-neutral-muted max-w-md mx-auto">
+          Акционная анкета сейчас закрыта. Благодарим всех участников за обратную связь!
+        </p>
+        <div class="pt-1 flex flex-wrap justify-center gap-3">
+          <router-link
+            to="/"
+            class="px-5 h-10 inline-flex items-center justify-center rounded-lg bg-brand hover:bg-[#01556D] text-white text-sm font-semibold transition"
+          >
+            На главную
+          </router-link>
+          <router-link
+            to="/catalog"
+            class="px-5 h-10 inline-flex items-center justify-center rounded-lg border border-neutral-border bg-white hover:bg-[#F8FAFC] text-neutral-dark text-sm font-semibold transition"
+          >
+            Перейти в каталог
+          </router-link>
+        </div>
+      </div>
+
       <!-- Survey Form -->
-      <form @submit.prevent="handleSubmit" class="space-y-4">
+      <form v-else @submit.prevent="handleSubmit" class="space-y-4">
         <div
           v-for="q in QUESTIONS"
           :key="q.id"
@@ -383,10 +450,16 @@ async function handleSubmit() {
         <div class="pt-2">
           <button
             type="submit"
-            :disabled="isSubmitting"
+            :disabled="isSubmitting || Boolean(savedSubmission)"
             class="w-full sm:w-auto px-8 h-12 rounded-lg bg-brand hover:bg-[#01556D] disabled:opacity-60 text-white text-sm font-semibold transition cursor-pointer shadow-xs"
           >
-            {{ isSubmitting ? 'Отправка анкеты...' : 'Отправить анкету' }}
+            {{
+              isSubmitting
+                ? 'Отправка анкеты...'
+                : savedSubmission
+                  ? `Анкета отправлена (№ ${savedSubmission.number})`
+                  : 'Отправить анкету'
+            }}
           </button>
         </div>
       </form>

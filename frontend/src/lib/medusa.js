@@ -31,7 +31,11 @@ async function request(path, options = {}) {
     },
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.message || `Ошибка сервера (${response.status})`);
+  if (!response.ok) {
+    const err = new Error(body.message || `Ошибка сервера (${response.status})`);
+    err.status = response.status;
+    throw err;
+  }
   return body;
 }
 
@@ -681,6 +685,17 @@ function cartVariant(item, medusaProducts) {
 
 export async function submitLead(payload) {
   return request('/store/notifications/lead', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchSurveyStatus() {
+  return request('/store/survey', { cache: 'no-store' });
+}
+
+export async function submitSurvey(payload) {
+  return request('/store/survey', {
     method: 'POST',
     body: JSON.stringify(payload),
   });

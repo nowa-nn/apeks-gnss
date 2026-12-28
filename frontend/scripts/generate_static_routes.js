@@ -31,6 +31,7 @@ const staticPaths = [
   'survey',
   'anketa',
   'opros',
+  'survery',
   'terms',
   'shop-terms.php',
   'services',

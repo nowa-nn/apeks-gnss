@@ -136,7 +136,7 @@ const routes = [
     path: '/survey',
     name: 'Survey',
     component: SurveyView,
-    alias: ['/anketa', '/opros']
+    alias: ['/anketa', '/opros', '/survery']
   },
   {
     path: '/oferta',
