@@ -7,6 +7,7 @@ import CheckoutFullView from '../views/CheckoutFullView.vue';
 import PrivacyView from '../views/PrivacyView.vue';
 import OfferView from '../views/OfferView.vue';
 import DeliveryView from '../views/DeliveryView.vue';
+import SurveyView from '../views/SurveyView.vue';
 import ServicesView from '../views/ServicesView.vue';
 import InstructionsView from '../views/InstructionsView.vue';
 import PartnersView from '../views/PartnersView.vue';
@@ -130,6 +131,12 @@ const routes = [
     name: 'Delivery',
     component: DeliveryView,
     alias: ['/dostavka', '/vozvrat', '/delivery-and-return']
+  },
+  {
+    path: '/survey',
+    name: 'Survey',
+    component: SurveyView,
+    alias: ['/anketa', '/opros']
   },
   {
     path: '/oferta',
